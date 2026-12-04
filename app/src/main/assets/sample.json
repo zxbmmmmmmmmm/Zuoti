@@ -1,0 +1,121 @@
+{
+  "schemaVersion": 1,
+  "kind": "questionBank",
+  "courses": [
+    { "id": "ds", "title": "数据结构", "position": 1 }
+  ],
+  "chapters": [
+    { "id": "ds-linear", "courseId": "ds", "title": "线性表", "position": 1 },
+    { "id": "ds-stack", "courseId": "ds", "title": "栈与队列", "position": 2 }
+  ],
+  "questions": [
+    {
+      "id": "ds-linear-1",
+      "chapterId": "ds-linear",
+      "type": "singleChoice",
+      "position": 1,
+      "prompt": "一个顺序表含 n 个元素。若每个插入位置等可能，在表中插入一个元素的平均时间复杂度是多少？",
+      "keywords": ["每个插入位置等可能", "平均时间复杂度"],
+      "options": [
+        { "id": "a", "text": "O(1)", "explanation": "表尾有空位时，插入只需一次写入。其他位置还需要移动元素。" },
+        { "id": "b", "text": "O(n)", "keywords": ["n"], "explanation": "平均需要移动 n/2 个元素，移动次数随表长线性增长。" },
+        { "id": "c", "text": "O(log n)", "explanation": "即使已经找到插入位置，仍要为新元素逐个搬移后续元素。" },
+        { "id": "d", "text": "O(n²)", "explanation": "一次插入最多移动 n 个元素，至多遍历顺序表一次。" }
+      ],
+      "correctOptionIds": ["b"],
+      "explanation": "在开头插入需要移动 n 个元素，在末尾插入无需移动。平均移动 n/2 个元素，时间复杂度为 O(n)。"
+    },
+    {
+      "id": "ds-linear-2",
+      "chapterId": "ds-linear",
+      "type": "multipleChoice",
+      "position": 2,
+      "prompt": "采用连续存储空间的顺序表具备哪些特点？",
+      "options": [
+        { "id": "a", "text": "可用下标在常数时间内访问元素" },
+        { "id": "b", "text": "在任意位置插入都无需移动元素" },
+        { "id": "c", "text": "逻辑相邻的元素在存储位置上也相邻" },
+        { "id": "d", "text": "每个元素都需要存储指向后继的指针" }
+      ],
+      "correctOptionIds": ["a", "c"],
+      "explanation": "连续存储允许通过起始地址和元素大小直接定位元素。在中间插入时通常需要搬移后续元素。"
+    },
+    {
+      "id": "ds-linear-3",
+      "chapterId": "ds-linear",
+      "type": "fillBlank",
+      "position": 3,
+      "prompt": "顺序表的首个元素下标为 0。若表长为 8，末尾元素的下标为 ____，在下标 2 处插入新元素需要后移 ____ 个原有元素。",
+      "acceptedAnswers": [["7", "七"], ["6", "六"]],
+      "explanation": "原有元素的下标为 0 至 7。下标 2 至 7 的六个元素都需要向后移动一位。"
+    },
+    {
+      "id": "ds-linear-4",
+      "chapterId": "ds-linear",
+      "type": "written",
+      "position": 4,
+      "prompt": "已知单链表中某个非尾结点的位置。要删除它的后继结点，应怎样调整链接？请说明需要检查的条件。",
+      "referenceAnswer": "确认当前结点和后继结点存在，保存后继结点 q，再令当前结点的 next 指向 q.next。在需要手动管理内存的环境中释放 q。",
+      "explanation": "应在释放被删除结点前取得其后继地址。"
+    },
+    {
+      "id": "ds-linear-5",
+      "chapterId": "ds-linear",
+      "type": "trueFalse",
+      "position": 5,
+      "prompt": "在单链表中，从头结点出发可以在常数时间内访问任意下标的元素。",
+      "options": [
+        { "id": "t", "text": "正确" },
+        { "id": "f", "text": "错误" }
+      ],
+      "correctOptionIds": ["f"],
+      "explanation": "单链表需要沿后继指针逐个访问结点，访问任意下标的最坏时间复杂度为 O(n)。"
+    },
+    {
+      "id": "ds-stack-1",
+      "chapterId": "ds-stack",
+      "type": "singleChoice",
+      "position": 1,
+      "prompt": "在一个初始为空的栈中，依次压入甲、乙，弹出一次，再压入丙。此时栈顶是哪一个元素？",
+      "options": [
+        { "id": "a", "text": "甲" },
+        { "id": "b", "text": "乙" },
+        { "id": "c", "text": "丙" }
+      ],
+      "correctOptionIds": ["c"],
+      "explanation": "乙先被弹出，随后压入的丙处于栈顶。"
+    },
+    {
+      "id": "ds-stack-2",
+      "chapterId": "ds-stack",
+      "type": "multipleChoice",
+      "position": 2,
+      "prompt": "以下哪些场景适合用先进先出的队列实现？",
+      "options": [
+        { "id": "a", "text": "按到达顺序处理打印任务" },
+        { "id": "b", "text": "优先撤销最近一次编辑" },
+        { "id": "c", "text": "按层遍历二叉树" }
+      ],
+      "correctOptionIds": ["a", "c"],
+      "explanation": "队列先取出最早进入的元素。打印任务排队和按层遍历都利用这一特性。"
+    },
+    {
+      "id": "ds-stack-3",
+      "chapterId": "ds-stack",
+      "type": "fillBlank",
+      "position": 3,
+      "prompt": "在容量为 8 的循环队列中，下标范围为 0 至 7。尾指针从下标 7 前进一步后，到达下标 ____。",
+      "acceptedAnswers": [["0", "零"]],
+      "explanation": "下一个位置为 (7 + 1) mod 8，即 0。"
+    },
+    {
+      "id": "ds-stack-4",
+      "chapterId": "ds-stack",
+      "type": "written",
+      "position": 4,
+      "prompt": "用一个栈检查字符串中的圆括号是否成对匹配。请说明遇到左右括号时的操作，以及扫描结束时的判断条件。",
+      "referenceAnswer": "从左到右扫描。遇到左括号时入栈。遇到右括号时，若栈为空则匹配失败，否则弹出一个左括号。扫描结束时栈为空才表示全部匹配。",
+      "explanation": "遇到不能对应左括号的右括号，或扫描后仍剩左括号，都会导致匹配失败。"
+    }
+  ]
+}
