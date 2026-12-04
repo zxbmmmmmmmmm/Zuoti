@@ -22,6 +22,8 @@ Android 离线刷题应用，专注做题，做题做题做题。
 
 使用 Android Studio 打开项目根目录，安装 Android SDK 37，使用 Android Studio 自带的 JDK 21。应用最低支持 Android 8.0（API 26）。
 
+如需启用 Firebase，将包名为 `com.zuoti.app` 的 Firebase 配置保存为 `app/google-services.json`。Git 会忽略该文件，缺少它时可以照常构建离线版。
+
 ```powershell
 .\gradlew.bat :app:assembleDebug
 ```

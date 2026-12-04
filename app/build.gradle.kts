@@ -5,6 +5,11 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
+val firebaseEnabled = layout.projectDirectory.file("google-services.json").asFile.isFile
+if (firebaseEnabled) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
 android {
     namespace = "com.zuoti.app"
     compileSdk = 37
@@ -32,6 +37,10 @@ kotlin {
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 
 dependencies {
+    if (firebaseEnabled) {
+        implementation(platform("com.google.firebase:firebase-bom:35.2.0"))
+        implementation("com.google.firebase:firebase-common")
+    }
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
     implementation("androidx.activity:activity-compose:1.12.4")
     implementation("androidx.compose.foundation:foundation:1.12.0")

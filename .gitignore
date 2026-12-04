@@ -3,6 +3,7 @@
 .idea/
 **/build/
 local.properties
+google-services.json
 *.iml
 release/
 artifacts/

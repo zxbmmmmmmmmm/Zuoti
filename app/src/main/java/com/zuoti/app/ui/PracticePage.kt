@@ -60,6 +60,7 @@ internal fun PracticePage(
     back: () -> Unit,
     active: Boolean,
     swipeSubmit: Boolean,
+    cancelExam: () -> Unit,
     restart: () -> Unit,
     continuePractice: (String, String?, PracticeMode) -> Unit
 ) {
@@ -102,7 +103,7 @@ internal fun PracticePage(
         } else {
             val reviewing = page == "review"
             val goBack: () -> Unit = if (reviewing) ({ review = false }) else back
-            PracticeQuestions(repo, id, screen, run, goBack, reviewing, current, swipeSubmit, restart,
+            PracticeQuestions(repo, id, screen, run, goBack, reviewing, current, swipeSubmit, cancelExam, restart,
                 initialPage = if (reviewing) reviewStart else screen.session.index)
         }
     }
@@ -112,7 +113,7 @@ internal fun PracticePage(
 @Composable
 private fun PracticeQuestions(repo: PracticeRepository, id: String, screen: PracticeScreen, run: RunAction,
                               back: () -> Unit, reviewing: Boolean, current: Boolean, swipeSubmit: Boolean,
-                              restart: () -> Unit, initialPage: Int) {
+                              cancelExam: () -> Unit, restart: () -> Unit, initialPage: Int) {
     val session = screen.session
     val q = screen.question
     val exam = session.mode == PracticeMode.EXAM
@@ -121,6 +122,7 @@ private fun PracticeQuestions(repo: PracticeRepository, id: String, screen: Prac
     var history by rememberSaveable { mutableStateOf(false) }
     var picker by rememberSaveable { mutableStateOf(false) }
     var submitExam by rememberSaveable { mutableStateOf(false) }
+    var confirmCancelExam by rememberSaveable { mutableStateOf(false) }
     var confirmFinish by rememberSaveable { mutableStateOf(false) }
     var confirmRestart by rememberSaveable(id) { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
@@ -234,7 +236,14 @@ private fun PracticeQuestions(repo: PracticeRepository, id: String, screen: Prac
                     if (!reviewing && session.finishedAt == null) DropdownMenuItem(text = { Text("重新开始") },
                         leadingIcon = { Icon(Icons.Outlined.RestartAlt, null) },
                         onClick = { menu = false; focus.clearFocus(); confirmRestart = true })
-                    if (liveExam) DropdownMenuItem(text = { Text("交卷") }, onClick = { menu = false; submitExam = true })
+                    if (liveExam) {
+                        DropdownMenuItem(text = { Text("交卷") }, onClick = { menu = false; submitExam = true })
+                        DropdownMenuItem(text = { Text("取消考试") }, onClick = {
+                            menu = false
+                            focus.clearFocus()
+                            confirmCancelExam = true
+                        })
+                    }
                     if (!exam && !reviewing) DropdownMenuItem(text = { Text("结束练习") },
                         onClick = { menu = false; endPractice() })
                     if (reviewing) DropdownMenuItem(text = { Text(if (exam) "考试结果" else "练习总结") },
@@ -386,6 +395,16 @@ private fun PracticeQuestions(repo: PracticeRepository, id: String, screen: Prac
         text = { Text("交卷后可查看整张试卷的答案与解析，未作答的题目按零分计入。") },
         confirmButton = { Button(onClick = { submitExam = false; run { repo.finishExam(id) } }) { Text("确认交卷") } },
         dismissButton = { TextButton(onClick = { submitExam = false }) { Text("继续作答") } })
+    if (confirmCancelExam && liveExam) AlertDialog(onDismissRequest = { confirmCancelExam = false },
+        title = { Text("取消本次考试？") },
+        text = {
+            Text(if (submitsEachAnswer) "考试进度和未提交的草稿将删除，已提交的作答会保留在做题历史中。"
+                else "本次考试的进度和草稿将删除，无法恢复。")
+        },
+        confirmButton = { TextButton(onClick = { confirmCancelExam = false; cancelExam() }) {
+            Text("确认取消", color = colors.error)
+        } },
+        dismissButton = { TextButton(onClick = { confirmCancelExam = false }) { Text("继续作答") } })
     if (confirmRestart && session.finishedAt == null) AlertDialog(onDismissRequest = { confirmRestart = false },
         title = { Text("从第一题重新开始？") },
         text = { Text("保留已提交的做题记录，放弃本轮未提交的草稿。新一轮将按原题序从第一题开始。" +

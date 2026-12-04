@@ -142,6 +142,7 @@ interface PracticeDao {
     @Query("UPDATE sessions SET updatedAt=:at WHERE id=:id") suspend fun touch(id: String, at: Long)
     @Query("UPDATE sessions SET finishedAt=:at,updatedAt=:at WHERE id=:id AND finishedAt IS NULL")
     suspend fun finish(id: String, at: Long)
+    @Query("DELETE FROM sessions WHERE id=:id") suspend fun deleteSession(id: String)
     @Query("UPDATE attempts SET correct=:correct WHERE id=:id AND correct IS NULL")
     suspend fun gradePending(id: String, correct: Boolean)
 

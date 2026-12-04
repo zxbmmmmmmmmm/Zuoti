@@ -209,7 +209,11 @@ fun ZuotiApp(repo: PracticeRepository, transfer: JsonTransfer) {
                                 start(row.courseId, if (filter == QuestionFilter.ALL) row.chapterId else null, mode, row.id)
                             }
                         }
-                        "practice" -> PracticePage(repo, parts[1], run, ::pop, active, swipeSubmit, restart = {
+                        "practice" -> PracticePage(repo, parts[1], run, ::pop, active, swipeSubmit, cancelExam = {
+                            run {
+                                if (repo.cancelExam(parts[1]) && stack.last() == page) pop()
+                            }
+                        }, restart = {
                             run {
                                 if (stack.last() == page) {
                                     val next = repo.restartSession(parts[1])

@@ -285,6 +285,13 @@ class PracticeRepository(private val db: ZuotiDatabase) {
         next.id
     }
 
+    suspend fun cancelExam(sessionId: String): Boolean = db.withTransaction {
+        val session = currentSession(sessionId) ?: return@withTransaction false
+        if (session.mode != PracticeMode.EXAM || session.finishedAt != null) return@withTransaction false
+        dao.deleteSession(sessionId)
+        true
+    }
+
     suspend fun finishExam(sessionId: String) = db.withTransaction {
         val session = dao.session(sessionId) ?: return@withTransaction
         if (session.mode == PracticeMode.EXAM && session.finishedAt == null) {

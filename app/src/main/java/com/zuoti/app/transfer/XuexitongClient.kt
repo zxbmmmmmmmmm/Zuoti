@@ -86,6 +86,9 @@ internal open class XuexitongClient {
     suspend fun courses(): List<XuexitongCourse> = withContext(Dispatchers.IO) {
         val enrolled = request("https://mooc1-api.chaoxing.com/mycourse/backclazzdata?view=json&rss=1")
             .jsonObject("无法读取学习通课程列表。")
+        if (enrolled.field("result") == "0" && enrolled.field("msg") == "请重新登录") {
+            throw XuexitongException("学习通登录已失效，请重新登录。")
+        }
         val classes = (enrolled["channelList"] as? JsonArray)?.mapNotNull { item ->
             val row = item as? JsonObject ?: return@mapNotNull null
             val content = row["content"] as? JsonObject ?: return@mapNotNull null
@@ -97,14 +100,28 @@ internal open class XuexitongClient {
             val cpi = row.field("cpi") ?: return@mapNotNull null
             XuexitongCourse(id, title, content.field("name").orEmpty(), classId, cpi)
         }.orEmpty()
-        val schools = request("https://i.chaoxing.com/base/cacheUserOrg")
-            .jsonObject("学习通登录已失效，请重新登录。")["site"] as? JsonArray
-            ?: throw XuexitongException("无法读取学习通学校列表，请重新登录。")
-        val courses = schools.filterIsInstance<JsonObject>().flatMap { school ->
-            val id = (school["fid"] as? JsonPrimitive)?.contentOrNull
-            val name = (school["schoolname"] as? JsonPrimitive)?.contentOrNull.orEmpty()
-            if (id.isNullOrBlank()) emptyList()
-            else parseXuexitongCourses(selfTest("courses", mapOf("fid" to id)).parse(), name)
+        // School self-tests use a separate service that can redirect to login even for an active course session.
+        var schoolLookupFailed = false
+        val schools = try {
+            val site = request("https://i.chaoxing.com/base/cacheUserOrg")
+                .jsonObject("无法读取学习通学校列表。")["site"] as? JsonArray
+                ?: throw XuexitongException("无法读取学习通学校列表。")
+            site.filterIsInstance<JsonObject>()
+        } catch (_: XuexitongException) {
+            schoolLookupFailed = true
+            emptyList()
+        }
+        val courses = schools.flatMap { school ->
+            val id = school.field("fid") ?: return@flatMap emptyList()
+            try {
+                parseXuexitongCourses(selfTest("courses", mapOf("fid" to id)).parse(), school.field("schoolname").orEmpty())
+            } catch (_: XuexitongException) {
+                schoolLookupFailed = true
+                emptyList()
+            }
+        }
+        if (classes.isEmpty() && courses.isEmpty() && schoolLookupFailed) {
+            throw XuexitongException("暂时无法读取学习通学校自测课程，请稍后重试。")
         }
         (classes + courses).distinctBy { it.key }
     }
@@ -162,17 +179,27 @@ internal open class XuexitongClient {
 
     private suspend fun downloadClassSelfTests(course: XuexitongCourse, resumeBatch: Boolean,
         batchPapers: List<Pair<String, String>>, reviewed: ReviewedSelfTests, onProgress: (XuexitongProgress) -> Unit): XuexitongBank {
-        val host = "https://mooc1.chaoxing.com"
         val context = mapOf("courseid" to course.id, "clazzid" to requireNotNull(course.classId),
             "cpi" to requireNotNull(course.cpi))
-        val menu = request(queryUrl("$host/visit/stucoursemiddle",
+        val menu = request(queryUrl("$courseHost/visit/stucoursemiddle",
             context + mapOf("ismooc2" to "1", "v" to "2"))).parse()
-        if (menu.selectFirst("li[dataname=zc] a[title=自测]") == null) {
-            throw XuexitongException("此课程无自测。")
+        if (menu.selectFirst("li[dataname] a") == null) {
+            throw XuexitongException("学习通未返回课程菜单，请稍后重试。")
         }
+        val entry = menu.selectFirst("li[dataname=zc] a")
+            ?: throw XuexitongException("这门课的课程菜单未显示自测入口。")
         val openc = menu.selectFirst("#openc")?.attr("value").orEmpty()
-        val listUrl = queryUrl("$host/mooc2/exam/exam-list", context + mapOf(
-            "enc" to menu.selectFirst("#examEnc")?.attr("value").orEmpty(), "openc" to openc, "type" to "1"
+        val examEnc = menu.selectFirst("#examEnc")?.attr("value").orEmpty()
+        if (openc.isBlank() || examEnc.isBlank()) {
+            throw XuexitongException("学习通未返回打开自测所需的课程参数，请稍后重试。")
+        }
+        val entryUrl = entry.attr("data-url").ifBlank { "$courseHost/mooc2/exam/exam-list" }
+        val target = resolveXuexitongRedirect(URI(menu.location()), entryUrl)
+        val pageParameters = listOf("t", "userId", "enc2").mapNotNull { id ->
+            menu.getElementById(id)?.attr("value")?.takeIf { it.isNotBlank() }?.let { id to it }
+        }.toMap()
+        val listUrl = queryUrl(target.toString().substringBefore('#'), context + pageParameters + mapOf(
+            "enc" to examEnc, "openc" to openc, "type" to "1", "ut" to "s", "pageHeader" to "5"
         ))
         onProgress(XuexitongProgress("正在获取已完成的答卷列表"))
         val listing = request(listUrl).parse()
@@ -333,6 +360,9 @@ internal open class XuexitongClient {
             if (form == null && host.startsWith("passport", ignoreCase = true)) {
                 throw XuexitongException("学习通登录已失效，请重新登录。")
             }
+            if (target.path.equals("/antispiderShowVerify.ac", ignoreCase = true)) {
+                throw XuexitongException("学习通要求安全验证，请完成验证后重试。")
+            }
             val response = try {
                 runInterruptible {
                     val connection = session.newRequest().url(target.toString())
@@ -392,10 +422,16 @@ private fun Connection.Response.jsonObject(message: String): JsonObject =
 private fun JsonObject.field(key: String) =
     (get(key) as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
 
-private fun queryUrl(url: String, query: Map<String, String>): String =
-    query.entries.joinToString("&", prefix = "$url?") { (key, value) ->
+private fun queryUrl(url: String, query: Map<String, String>): String {
+    val prefix = when {
+        url.endsWith('?') || url.endsWith('&') -> url
+        '?' in url -> "$url&"
+        else -> "$url?"
+    }
+    return query.entries.joinToString("&", prefix = prefix) { (key, value) ->
         "$key=${URLEncoder.encode(value, "UTF-8")}"
     }
+}
 
 private fun loginPassword(password: String): String {
     val cipher = Cipher.getInstance("DES/ECB/PKCS5Padding")
