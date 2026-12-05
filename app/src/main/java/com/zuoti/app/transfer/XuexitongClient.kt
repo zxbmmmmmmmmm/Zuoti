@@ -34,11 +34,11 @@ internal data class XuexitongCourse(val id: String, val title: String, val schoo
 internal data class XuexitongBank(val file: TransferFile, val skippedChapters: Int, val skippedQuestions: Int,
     val batchNotice: String? = null)
 
-internal class XuexitongException(message: String) : Exception(message)
+internal class XuexitongException(message: String, val httpStatus: Int? = null) : Exception(message)
 
 internal data class XuexitongProgress(val stage: String, val detail: String = "", val fraction: Float? = null)
 
-internal data class SelfTestCounts(val total: Int, val remaining: Int) {
+internal data class SelfTestCounts(val total: Int, val remaining: Int?) {
     val onlyUnattempted get() = total > 0 && remaining == total
     fun drawSize(limit: Int) = minOf(total, limit, 500)
 }
@@ -54,6 +54,7 @@ private const val courseHost = "https://mooc1.chaoxing.com"
 private const val passportHost = "passport2.chaoxing.com"
 private const val selfTestUrl = "https://exm-mayuan-ans.chaoxing.com"
 private const val maxResponseBytes = 8 * 1024 * 1024
+private val deletedPaperMessage = Regex("""(?:自测|答卷|试卷|考试|测验|记录)\s*(?:已经|已被|被|已)?\s*(?:删除|不存在)""")
 
 // Each import screen owns an in-memory Chaoxing session. Protocol reference: notnotype/xxt.
 internal open class XuexitongClient {
@@ -187,13 +188,12 @@ internal open class XuexitongClient {
             throw XuexitongException("学习通未返回课程菜单，请稍后重试。")
         }
         val entry = menu.selectFirst("li[dataname=zc] a")
-            ?: throw XuexitongException("这门课的课程菜单未显示自测入口。")
         val openc = menu.selectFirst("#openc")?.attr("value").orEmpty()
         val examEnc = menu.selectFirst("#examEnc")?.attr("value").orEmpty()
         if (openc.isBlank() || examEnc.isBlank()) {
             throw XuexitongException("学习通未返回打开自测所需的课程参数，请稍后重试。")
         }
-        val entryUrl = entry.attr("data-url").ifBlank { "$courseHost/mooc2/exam/exam-list" }
+        val entryUrl = entry?.attr("data-url").orEmpty().ifBlank { "$courseHost/mooc2/exam/exam-list" }
         val target = resolveXuexitongRedirect(URI(menu.location()), entryUrl)
         val pageParameters = listOf("t", "userId", "enc2").mapNotNull { id ->
             menu.getElementById(id)?.attr("value")?.takeIf { it.isNotBlank() }?.let { id to it }
@@ -203,40 +203,54 @@ internal open class XuexitongClient {
         ))
         onProgress(XuexitongProgress("正在获取已完成的答卷列表"))
         val listing = request(listUrl).parse()
-        val papers = (batchPapers + parseCompletedSelfTests(listing)).distinctBy { it.first }
+        val listedPapers = parseCompletedSelfTests(listing)
+        val listedIds = listedPapers.mapTo(mutableSetOf()) { it.first }
+        val papers = (listedPapers + batchPapers).distinctBy { it.first }
+        var availablePapers = 0
         for ((index, paper) in papers.withIndex()) {
-            readReviewedPaper(course, openc, paper.first, "第 ${index + 1}/${papers.size} 份答卷", reviewed, onProgress)
+            val available = readReviewedPaper(course, openc, paper.first, "第 ${index + 1}/${papers.size} 份答卷",
+                reviewed, listed = paper.first in listedIds, onProgress = onProgress)
+            if (available) availablePapers++
         }
         if (listing.selectFirst("a[onclick*=checkPendingSelfTask]") != null) {
             val limit = listing.selectFirst("#maxSelfQueNum")?.attr("value")?.toIntOrNull()?.coerceAtMost(500) ?: 0
-            if (limit > 0 && listing.selectFirst("input#doNoRepeat") != null) {
-                val counts = try { questionCounts(course) } catch (e: XuexitongException) {
+            if (limit > 0) {
+                val counts = try { questionCounts(course, listing) } catch (e: XuexitongException) {
                     if (reviewed.size == 0 || resumeBatch) throw e else null
                 }
-                if (counts != null && counts.total > 0 && (papers.isEmpty() || resumeBatch ||
-                        counts.total > limit && reviewed.coverage < counts.total)) {
+                if (counts != null && counts.total > 0 && (availablePapers == 0 || resumeBatch ||
+                        (counts.total > limit || availablePapers < papers.size) && reviewed.coverage < counts.total)) {
                     throw NoCompletedSelfTest(BlankSelfTestOffer(course, listUrl, openc, counts, limit))
                 }
-                if (papers.isEmpty()) throw XuexitongException("这门课暂无可抽取的自测题目。")
+                if (availablePapers == 0) throw XuexitongException("这门课暂无可抽取的自测题目。")
             }
         }
-        if (papers.isEmpty()) throw XuexitongException("这门课没有可查看的已完成答卷或可用的新建自测入口。")
+        if (availablePapers == 0) throw XuexitongException("这门课没有可查看的已完成答卷或可用的新建自测入口。")
         return reviewed.bank()
     }
 
     suspend fun readReviewedPaper(course: XuexitongCourse, openc: String, id: String, label: String,
-        reviewed: ReviewedSelfTests, onProgress: (XuexitongProgress) -> Unit) = withContext(Dispatchers.IO) {
-        if (reviewed.hasPaper(id)) return@withContext
-        val page = downloadPaper(queryUrl("$courseHost/exam/test/reVersionPaperMarkContentNew", course.classQuery() +
-            mapOf("p" to "1", "id" to id, "ut" to "s", "newMooc" to "true", "openc" to openc)), label, onProgress)
+        reviewed: ReviewedSelfTests, listed: Boolean = true, onProgress: (XuexitongProgress) -> Unit): Boolean = withContext(Dispatchers.IO) {
+        if (reviewed.hasPaper(id)) return@withContext true
+        val page = try {
+            downloadPaper(queryUrl("$courseHost/exam/test/reVersionPaperMarkContentNew", course.classQuery() +
+                mapOf("p" to "1", "id" to id, "ut" to "s", "newMooc" to "true", "openc" to openc)), label, onProgress)
+        } catch (e: XuexitongException) {
+            if (e.httpStatus == 404 || e.httpStatus == 410) return@withContext false
+            throw e
+        }
         val context = coroutineContext
         val parsed = parseReviewedSelfTest(page, "${reviewed.course.id}:$id", reviewed::add) { done, total ->
             context.ensureActive()
             onProgress(XuexitongProgress("正在解析$label", "已检查 $done/$total 道题，去重后已加载 ${reviewed.size} 道",
                 if (total > 0) done.toFloat() / total else null))
         }
-        if (parsed.questions.isEmpty() && parsed.skipped == 0) throw XuexitongException("学习通暂未返回这份答卷的题目，请稍后继续。")
+        if (parsed.questions.isEmpty() && parsed.skipped == 0) {
+            if (!listed || deletedPaperMessage.containsMatchIn(page.text())) return@withContext false
+            throw XuexitongException("学习通暂未返回这份答卷的题目，请稍后继续。")
+        }
         reviewed.finishPaper(id, parsed.questions.isEmpty())
+        true
     }
 
     private suspend fun downloadPaper(url: String, label: String, onProgress: (XuexitongProgress) -> Unit): Document {
@@ -279,10 +293,10 @@ internal open class XuexitongClient {
     private fun XuexitongCourse.classQuery() = mapOf("courseId" to id, "classId" to requireNotNull(classId),
         "cpi" to requireNotNull(cpi))
 
-    private suspend fun questionCounts(course: XuexitongCourse): SelfTestCounts {
+    private suspend fun questionCounts(course: XuexitongCourse, listing: Document): SelfTestCounts {
         val total = questionCount(course, false)
-        val remaining = questionCount(course, true)
-        if (remaining > total) throw XuexitongException("学习通返回的未做题数大于总题数，请刷新后重试。")
+        val remaining = if (listing.selectFirst("input#doNoRepeat") != null) questionCount(course, true) else null
+        if (remaining != null && remaining > total) throw XuexitongException("学习通返回的未做题数大于总题数，请刷新后重试。")
         return SelfTestCounts(total, remaining)
     }
 
@@ -317,7 +331,7 @@ internal open class XuexitongClient {
                 if (pending.field("status") != "true" || (pending.field("pendingTaskId")?.toLongOrNull() ?: 0) > 0)
                     throw XuexitongException("学习通有自测正在生成，或暂时无法确认状态。请稍后再获取。")
             }
-            val counts = questionCounts(offer.course)
+            val counts = questionCounts(offer.course, listing)
             if (counts.total != offer.counts.total) throw XuexitongException("课程题量已变化，请重新选择课程确认抽题计划。")
             val count = counts.drawSize(offer.limit)
             if (count == 0) return@withContext null
@@ -375,7 +389,7 @@ internal open class XuexitongClient {
                     403 -> "学习通拒绝访问，请确认账号拥有课程自测权限。"
                     else -> "学习通请求失败（HTTP ${e.statusCode}），请稍后重试。"
                 }
-                throw XuexitongException(message)
+                throw XuexitongException(message, e.statusCode)
             } catch (_: IOException) {
                 throw XuexitongException("无法连接学习通，请检查网络后重试。")
             }

@@ -102,6 +102,9 @@ internal fun XuexitongImportPage(back: () -> Unit, active: Boolean,
     fun savedPapers(key: String) = prefs.getStringSet("$key/papers", emptySet()).orEmpty()
         .map { it.substringBefore('|') to it.substringAfter('|') }.sortedBy { it.first }
 
+    fun loadedBatchPapers(key: String, collection: ReviewedSelfTests?) =
+        savedPapers(key).filter { collection?.hasPaper(it.first) == true }
+
     suspend fun showBank(bank: XuexitongBank, returnHomeAfterImport: Boolean = true) {
         operation = XuexitongProgress("正在校验导入预览", "已获取 ${bank.file.questions.size} 道题")
         preview(bank, returnHomeAfterImport)
@@ -130,7 +133,7 @@ internal fun XuexitongImportPage(back: () -> Unit, active: Boolean,
         offer = null
         run("正在准备《${plan.course.title}》的自测…") {
             val key = batchKey(plan.course)
-            val finished = savedPapers(key).associateTo(linkedMapOf()) { it }
+            val finished = loadedBatchPapers(key, collection).associateTo(linkedMapOf()) { it }
             var pendingTitle = prefs.getString(key, null)?.takeIf { it.isNotBlank() && it !in finished.values }
             prefs.edit().putInt("$key/maximum", maximum ?: 0).apply()
             var withoutNew = 0
@@ -159,9 +162,10 @@ internal fun XuexitongImportPage(back: () -> Unit, active: Boolean,
                 prefs.edit().putStringSet("$key/papers", finished.map { "${it.key}|${it.value}" }.toSet())
                     .putString(key, "").apply()
                 pendingTitle = null
-                client.readReviewedPaper(plan.course, plan.openc, completed.first, label, collection) {
+                val available = client.readReviewedPaper(plan.course, plan.openc, completed.first, label, collection) {
                     operation = it.copy(detail = listOf(it.detail, coverage()).filter(String::isNotBlank).joinToString("\n"))
                 }
+                if (!available) throw XuexitongException("这份自测答卷已不可用，请重新选择课程继续抽题。")
                 withoutNew = if (collection.coverage == before) withoutNew + 1 else 0
             }
             showBank(collection.bank("本次计划已完成 ${finished.size} 份自测，已识别 ${collection.coverage}/${plan.counts.total} 道。"))
@@ -241,7 +245,7 @@ internal fun XuexitongImportPage(back: () -> Unit, active: Boolean,
     } else if (offer != null) {
         val plan = requireNotNull(offer)
         val key = batchKey(plan.course)
-        SelfTestPlanDialog(plan, reviewed?.size ?: 0, prefs.contains(key), savedPapers(key).size,
+        SelfTestPlanDialog(plan, reviewed?.size ?: 0, prefs.contains(key), loadedBatchPapers(key, reviewed).size,
             prefs.getInt("$key/maximum", -1), onStart = { createAndImport(plan, it) },
             onLoaded = ::importLoaded, onDismiss = {
                 if ((reviewed?.size ?: 0) > 0 || prefs.contains(key)) requestExit()
