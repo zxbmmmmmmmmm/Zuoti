@@ -25,10 +25,11 @@ import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.compose.itemKey
 import com.zuoti.app.data.*
+import com.zuoti.app.update.AppRelease
 
 @Composable
 internal fun HomePage(repo: PracticeRepository, open: (String) -> Unit, search: () -> Unit, settings: () -> Unit,
-                     importFile: () -> Unit) {
+                     importFile: () -> Unit, update: AppRelease? = null) {
     val courses = remember(repo) { repo.courses() }.collectAsLazyPagingItems()
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize()) {
@@ -36,6 +37,7 @@ internal fun HomePage(repo: PracticeRepository, open: (String) -> Unit, search: 
             IconButton(onClick = search) { Icon(Icons.Outlined.Search, "搜索") }
             IconButton(onClick = settings) { Icon(Icons.Outlined.Settings, "设置") }
         }
+        update?.let { UpdateBanner(it) }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item { Text(if (courses.itemCount == 0) "我的题库" else "选择课程开始做题",

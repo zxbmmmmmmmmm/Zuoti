@@ -156,12 +156,12 @@ fun ZuotiApp(repo: PracticeRepository, transfer: JsonTransfer) {
         Scaffold(containerColor = MaterialTheme.colorScheme.surface,
             contentWindowInsets = WindowInsets.safeDrawing,
             snackbarHost = { SnackbarHost(snacks) }) { insets ->
-            Column(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets).imePadding()) {
-                updates.available?.let { UpdateBanner(it) }
+            Box(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets).imePadding()) {
                 PageTransitions(stack, ::pop) { page, active ->
                     val parts = remember(page) { page.split('/').map(Uri::decode) }
                     when (parts.first()) {
-                        "home" -> HomePage(repo, { push("course", it) }, { push("search") }, { push("settings") }, chooseImportSource)
+                        "home" -> HomePage(repo, { push("course", it) }, { push("search") }, { push("settings") },
+                            chooseImportSource, updates.available)
                         "files", "settings" -> SettingsPage(::pop, swipeSubmit, onSwipeSubmitChange = { enabled ->
                             swipeSubmit = enabled
                             browsingPrefs.edit().putBoolean("swipeSubmit", enabled).apply()
