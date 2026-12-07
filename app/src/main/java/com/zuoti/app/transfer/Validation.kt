@@ -7,6 +7,25 @@ import com.zuoti.app.data.QuestionType
 import com.zuoti.app.data.gradeAnswer
 import com.zuoti.app.data.isAnswerComplete
 import com.zuoti.app.data.isValidDraftAnswer
+import java.net.URI
+
+private val dataImageUri = Regex("^data:image/[A-Za-z0-9.+-]+;base64,[A-Za-z0-9+/=\\r\\n\\s]+$")
+
+internal fun isValidImageSource(source: String): Boolean {
+    val value = source.trim()
+    if (value.isEmpty()) return false
+    if (value.startsWith("data:", ignoreCase = true)) {
+        return dataImageUri.matches(value) && value.substringAfter("base64,").any { !it.isWhitespace() }
+    }
+    val uri = runCatching { URI(value) }.getOrNull() ?: return false
+    return (uri.scheme.equals("https", true) || uri.scheme.equals("http", true)) && !uri.host.isNullOrBlank()
+}
+
+private fun validateImages(images: List<String>, path: String) {
+    images.forEachIndexed { i, src ->
+        require(isValidImageSource(src)) { "${path}[${i}] 应为有效的 data:image/...;base64,... 数据或 http/https 图片地址。" }
+    }
+}
 
 private fun <T> indexRows(rows: List<T>, path: String, id: (T) -> String): Map<String, T> {
     val indexed = HashMap<String, T>(rows.size)
@@ -38,16 +57,20 @@ internal fun validateBank(file: TransferFile) {
     file.questions.forEachIndexed { i, q ->
         val path = "questions[${i}]"
         require(q.chapterId in chapters) { "${path}.chapterId 找不到章节「${q.chapterId}」。" }
-        require(q.prompt.isNotBlank()) { "${path}.prompt 不能为空。" }
+        require(q.prompt.isNotBlank() || q.images.isNotEmpty()) { "${path}.prompt 和 images 不能同时为空。" }
         validateKeywords(q.keywords, q.prompt, path)
+        validateImages(q.images, "${path}.images")
+        validateImages(q.referenceAnswerImages, "${path}.referenceAnswerImages")
+        validateImages(q.explanationImages, "${path}.explanationImages")
         when (q.type) {
             QuestionType.SINGLE, QuestionType.MULTIPLE, QuestionType.TRUE_FALSE -> {
                 val choices = indexRows(q.options, "${path}.options") { it.id }
                 q.options.forEachIndexed { j, choice ->
                     validateKeywords(choice.keywords, choice.text, "${path}.options[${j}]")
+                    validateImages(choice.images, "${path}.options[${j}].images")
                 }
-                require(choices.size >= 2 && q.options.all { it.text.isNotBlank() }) {
-                    "${path}.options 至少需要两个有选项文字的选项。"
+                require(choices.size >= 2 && q.options.all { it.text.isNotBlank() || it.images.isNotEmpty() }) {
+                    "${path}.options 至少需要两个有选项文字或图片的选项。"
                 }
                 require(q.correctOptionIds.isNotEmpty() && q.correctOptionIds.all { it in choices } &&
                     q.correctOptionIds.distinct().size == q.correctOptionIds.size) {
@@ -62,6 +85,7 @@ internal fun validateBank(file: TransferFile) {
                     "${path}.correctOptionIds 单选题和判断题需要一个正确选项。"
                 }
                 require(q.acceptedAnswers.isEmpty()) { "${path}.acceptedAnswers 仅用于填空题。" }
+                require(q.referenceAnswerImages.isEmpty()) { "${path}.referenceAnswerImages 仅用于解答题。" }
             }
             QuestionType.FILL -> {
                 require(q.acceptedAnswers.isNotEmpty() &&
@@ -69,9 +93,12 @@ internal fun validateBank(file: TransferFile) {
                     "${path}.acceptedAnswers 应为每一空提供至少一个非空答案。"
                 }
                 require(q.options.isEmpty() && q.correctOptionIds.isEmpty()) { "${path} 的填空题包含多余的选项。" }
+                require(q.referenceAnswerImages.isEmpty()) { "${path}.referenceAnswerImages 仅用于解答题。" }
             }
             QuestionType.WRITTEN -> {
-                require(q.referenceAnswer.isNotBlank()) { "${path}.referenceAnswer 不能为空。" }
+                require(q.referenceAnswer.isNotBlank() || q.referenceAnswerImages.isNotEmpty()) {
+                    "${path}.referenceAnswer 和 referenceAnswerImages 不能同时为空。"
+                }
                 require(q.options.isEmpty() && q.correctOptionIds.isEmpty() && q.acceptedAnswers.isEmpty()) {
                     "${path} 的解答题包含多余的选项或填空答案。"
                 }

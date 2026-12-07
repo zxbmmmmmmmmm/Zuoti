@@ -14,7 +14,7 @@
 
 [五种题型的完整示例](../app/src/main/assets/sample.json)包含一门「数据结构」课程、两个章节和九道题。将这个文件导入应用即可练习，也可以复制它编写新题库。
 
-每门课程填写 `id`、`title`。每个章节填写 `id`、`courseId`、`title`，其中 `courseId` 引用同文件中的课程。每道题填写 `id`、`chapterId`、`type` 和题干 `prompt`。课程、章节和题目都可以用整数 `position` 控制顺序，默认值为 0，排序值相等时按 ID 排序。题目也可填写 `explanation`，供提交后查看。
+每门课程填写 `id`、`title`。每个章节填写 `id`、`courseId`、`title`，其中 `courseId` 引用同文件中的课程。每道题填写 `id`、`chapterId`、`type` 和题干 `prompt`（若提供了 `images`，纯图题的 `prompt` 可为空字符串）。课程、章节和题目都可以用整数 `position` 控制顺序，默认值为 0，排序值相等时按 ID 排序。题目也可填写 `explanation`，供提交后查看。
 
 | type | 题目需要的答案字段 | 判分规则 |
 | --- | --- | --- |
@@ -48,6 +48,39 @@
 ```
 
 练习提交后，题干和选项中的关键词显示为黄色高亮，每条选项解析直接显示在对应选项下方。误选项标红，正确项标绿，多选题漏选的正确项另有“漏选”提示。整题的 `explanation` 显示在参考答案下方。模拟考试默认在交卷后显示这些内容，开启「解答后立刻展示答案」后，每题提交时即可查看。
+
+### 题目图片
+
+题干、选项、解答题参考答案和解析均支持附带可选的字符串数组来保存图片，空数组时导出 JSON 会自动省略这些字段，完全兼容原有 `schemaVersion: 1` 题库文件：
+
+| 字段 | 归属 | 说明 |
+| --- | --- | --- |
+| `images` | 题目对象 | 题干配图；当 `images` 非空时，`prompt` 可为空字符串（纯图题） |
+| `options[].images` | 选项对象 | 选项配图；当选项 `images` 非空时，该选项 `text` 可为空字符串（纯图选项） |
+| `referenceAnswerImages` | 题目对象（仅 `written`） | 解答题参考答案配图；非空时 `referenceAnswer` 可为空字符串 |
+| `explanationImages` | 题目对象 | 题目解析配图 |
+
+数组中的每一项都可以是以下两种格式之一：
+- **内嵌 Base64 Data URI**（推荐，离线可用）：如 `data:image/png;base64,...`、`data:image/jpeg;base64,...`、`data:image/webp;base64,...`。从雨课堂导入带图题目时会自动下载压缩并内嵌为 Data URI，确保单个 JSON 文件可完全离线导入导出。
+- **网络图片地址**：`https://...` 或 `http://...`，应用加载后会自动缓存在本机。
+
+```json
+{
+  "id": "mat-casting-1",
+  "chapterId": "mat-casting",
+  "type": "singleChoice",
+  "prompt": "如图所示铸件结构中，哪一项最容易产生缩孔？",
+  "images": [
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+  ],
+  "options": [
+    { "id": "A", "text": "厚壁热节处" },
+    { "id": "B", "text": "薄壁均匀处" }
+  ],
+  "correctOptionIds": ["A"],
+  "explanation": "厚壁处最后凝固，若补缩不足易形成缩孔。"
+}
+```
 
 ## 迁移作答历史
 

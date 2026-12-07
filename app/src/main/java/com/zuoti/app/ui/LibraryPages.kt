@@ -49,7 +49,7 @@ internal fun HomePage(repo: PracticeRepository, open: (String) -> Unit, search: 
                             horizontalAlignment = Alignment.CenterHorizontally) {
                             Text("导入第一份题库", style = MaterialTheme.typography.headlineSmall)
                             Spacer(Modifier.height(8.dp))
-                            Text("从本地文件或学习通导入课程，开始按章练习。", color = colors.onSurfaceVariant,
+                            Text("从本地文件、学习通或雨课堂导入课程，开始按章练习。", color = colors.onSurfaceVariant,
                                 style = MaterialTheme.typography.bodyMedium)
                         }
                     }
@@ -257,7 +257,7 @@ internal fun QuestionListPage(repo: PracticeRepository, courseId: String?, filte
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(q.type.displayName + "  ·  " + q.chapterTitle, style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(q.prompt, style = MaterialTheme.typography.bodyLarge, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                            Text(q.prompt.ifBlank { "[图片题]" }, style = MaterialTheme.typography.bodyLarge, maxLines = 3, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }

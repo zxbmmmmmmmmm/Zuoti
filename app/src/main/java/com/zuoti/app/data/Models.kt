@@ -50,7 +50,8 @@ data class Choice(
     val id: String,
     val text: String,
     @EncodeDefault(EncodeDefault.Mode.NEVER) val keywords: List<String> = emptyList(),
-    @EncodeDefault(EncodeDefault.Mode.NEVER) val explanation: String = ""
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val explanation: String = "",
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val images: List<String> = emptyList()
 )
 
 @Serializable
@@ -68,7 +69,16 @@ data class Question(
     val referenceAnswer: String = "",
     val explanation: String = "",
     @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val keywords: List<String> = emptyList()
+    val keywords: List<String> = emptyList(),
+    @ColumnInfo(defaultValue = "[]")
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val images: List<String> = emptyList(),
+    @ColumnInfo(defaultValue = "[]")
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val referenceAnswerImages: List<String> = emptyList(),
+    @ColumnInfo(defaultValue = "[]")
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val explanationImages: List<String> = emptyList()
 )
 
 @Serializable

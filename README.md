@@ -12,7 +12,7 @@ Android 离线刷题应用，专注做题，做题做题做题
 
 ## 题库
 
-应用支持从学习通自测导入题库，也可从本地导入 JSON 格式的题库文件，支持单选/多选/填空/简答等多种题型，支持自定义题目关键词以及解析
+应用支持从学习通自测与雨课堂已完成作业导入题库，也可从本地导入 JSON 格式的题库文件，支持单选/多选/判断/填空/简答等多种题型，支持题目配图、自定义题目关键词以及解析
 
 [示例 JSON](app/src/main/assets/sample.json)
 
@@ -31,3 +31,5 @@ Android 离线刷题应用，专注做题，做题做题做题
 ## 参考
 
 学习通题库导入：[notnotype/xxt](https://github.com/notnotype/xxt)
+
+雨课堂接口参考：[AneryCoft/course_helper](https://github.com/AneryCoft/course_helper)

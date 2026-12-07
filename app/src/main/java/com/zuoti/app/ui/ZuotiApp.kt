@@ -187,6 +187,21 @@ fun ZuotiApp(repo: PracticeRepository, transfer: JsonTransfer) {
                                 }
                             }
                         }
+                        "yuketang" -> YuketangImportPage(::pop, active) { bank ->
+                            val details = transfer.previewOnlineBank(bank.file)
+                            val summary = listOfNotNull(bank.notice, details.summary).joinToString("\n")
+                            val note = buildList {
+                                if (bank.skippedHomeworks > 0) add("${bank.skippedHomeworks} 份作业没有可导入的题目")
+                                if (bank.skippedQuestions > 0) add("${bank.skippedQuestions} 道题未公开参考答案或暂不支持")
+                            }.joinToString("，").takeIf { it.isNotEmpty() }
+                            if (stack.last() == page) {
+                                val title = bank.file.courses.single().title
+                                pending = PendingImport(details.copy(summary = summary), title = "导入《$title》", note = note,
+                                    returnHomeAfterImport = true) {
+                                    transfer.importOnlineBank(bank.file)
+                                }
+                            }
+                        }
                         "course" -> CoursePage(repo, parts[1], ::pop, { mode, chapter -> start(parts[1], chapter, mode, null) },
                             { filter -> push("list", parts[1], filter.name) }, { push("exam", parts[1]) },
                             export = { title, includeRecords ->
@@ -248,6 +263,9 @@ fun ZuotiApp(repo: PracticeRepository, transfer: JsonTransfer) {
             }, online = {
                 importSources = false
                 push("xuexitong")
+            }, yuketang = {
+                importSources = false
+                push("yuketang")
             }, sample = {
                 importSources = false
                 fileJob { preview { context.assets.open("sample.json").bufferedReader(Charsets.UTF_8).use { it.readText() } } }
@@ -284,13 +302,15 @@ fun ZuotiApp(repo: PracticeRepository, transfer: JsonTransfer) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ImportSourceSheet(onDismiss: () -> Unit, local: () -> Unit, online: () -> Unit, sample: () -> Unit) {
+private fun ImportSourceSheet(onDismiss: () -> Unit, local: () -> Unit, online: () -> Unit,
+                              yuketang: () -> Unit, sample: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("选择导入方式", style = MaterialTheme.typography.titleLarge)
             FileAction("本地", "题库、做题记录或完整备份 JSON", Icons.Outlined.FileOpen, local)
             FileAction("学习通", "登录后选择自测课程", Icons.Outlined.School, online)
+            FileAction("雨课堂", "选择服务器并导入已完成作业", Icons.Outlined.CloudDownload, yuketang)
             FileAction("示例题库", null, Icons.Outlined.AutoStories, sample)
         }
     }

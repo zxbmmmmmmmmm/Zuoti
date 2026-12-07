@@ -501,7 +501,14 @@ private fun Countdown(deadline: Long) {
 
 @Composable
 internal fun QuestionPrompt(q: Question, showFeedback: Boolean) {
-    Text(highlightedText(q.prompt, if (showFeedback) q.keywords else emptyList()), style = MaterialTheme.typography.titleLarge)
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (q.prompt.isNotBlank()) {
+            Text(highlightedText(q.prompt, if (showFeedback) q.keywords else emptyList()), style = MaterialTheme.typography.titleLarge)
+        }
+        if (q.images.isNotEmpty()) {
+            QuestionImageGallery(q.images)
+        }
+    }
 }
 
 @Composable
@@ -573,9 +580,14 @@ private fun ChoiceRow(choice: Choice, prefix: String, multi: Boolean, answer: Li
         Row(Modifier.fillMaxWidth().then(control).heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically) {
             if (multi) Checkbox(selected, null) else RadioButton(selected, null)
-            Column(Modifier.padding(start = 16.dp)) {
-                Text(highlightedText(choice.text, if (showFeedback) choice.keywords else emptyList(), prefix),
-                    style = MaterialTheme.typography.bodyLarge, color = foreground)
+            Column(Modifier.weight(1f).padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (choice.text.isNotBlank() || prefix.isNotEmpty()) {
+                    Text(highlightedText(choice.text, if (showFeedback) choice.keywords else emptyList(), prefix),
+                        style = MaterialTheme.typography.bodyLarge, color = foreground)
+                }
+                if (choice.images.isNotEmpty()) {
+                    QuestionImageGallery(choice.images, compact = true)
+                }
                 if (verdict != null) Text(verdict, style = MaterialTheme.typography.labelMedium, color = foreground)
             }
         }
@@ -600,7 +612,7 @@ private fun optionPrefix(type: QuestionType, index: Int): String = when {
 
 internal fun printable(q: Question, value: List<String>): String = when (q.type) {
     QuestionType.SINGLE, QuestionType.MULTIPLE, QuestionType.TRUE_FALSE -> q.options.mapIndexedNotNull { i, c ->
-        if (c.id in value) optionPrefix(q.type, i) + c.text else null
+        if (c.id in value) optionPrefix(q.type, i) + c.text.ifBlank { "[图片]" } else null
     }.joinToString("；")
     QuestionType.FILL -> value.mapIndexed { i, s -> "第 " + (i + 1) + " 空：" + s.ifBlank { "未填" } }.joinToString("\n")
     QuestionType.WRITTEN -> value.firstOrNull().orEmpty()
@@ -637,10 +649,15 @@ internal fun AnswerFeedback(q: Question, submitted: Boolean, correct: Boolean?, 
 internal fun AnswerReference(q: Question) {
     val colors = MaterialTheme.colorScheme
     Text("参考答案", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
-    Text(reference(q))
-    if (q.explanation.isNotBlank()) {
+    val refText = reference(q)
+    if (refText.isNotBlank()) Text(refText)
+    if (q.referenceAnswerImages.isNotEmpty()) {
+        QuestionImageGallery(q.referenceAnswerImages)
+    }
+    if (q.explanation.isNotBlank() || q.explanationImages.isNotEmpty()) {
         Text("解析", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
-        Text(q.explanation, style = MaterialTheme.typography.bodyMedium)
+        if (q.explanation.isNotBlank()) Text(q.explanation, style = MaterialTheme.typography.bodyMedium)
+        if (q.explanationImages.isNotEmpty()) QuestionImageGallery(q.explanationImages)
     }
 }
 
@@ -677,7 +694,9 @@ private fun HistoryPanel(repo: PracticeRepository, q: Question, run: RunAction) 
                         Text(date.format(Date(a.submittedAt)), style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (a.correct == null && q.type == QuestionType.WRITTEN) {
-                            Text("参考答案：" + reference(q))
+                            val ref = reference(q)
+                            if (ref.isNotBlank()) Text("参考答案：$ref")
+                            if (q.referenceAnswerImages.isNotEmpty()) QuestionImageGallery(q.referenceAnswerImages, compact = true)
                             GradeButtons { correct -> run { repo.selfGradeAttempt(a.id, correct) } }
                         }
                     }
