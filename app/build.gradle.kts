@@ -8,6 +8,7 @@ plugins {
 val firebaseEnabled = layout.projectDirectory.file("google-services.json").asFile.isFile
 if (firebaseEnabled) {
     apply(plugin = "com.google.gms.google-services")
+    apply(plugin = "com.google.firebase.crashlytics")
 }
 
 android {
@@ -39,7 +40,8 @@ ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 dependencies {
     if (firebaseEnabled) {
         implementation(platform("com.google.firebase:firebase-bom:35.2.0"))
-        implementation("com.google.firebase:firebase-common")
+        implementation("com.google.firebase:firebase-analytics")
+        implementation("com.google.firebase:firebase-crashlytics")
     }
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
     implementation("androidx.activity:activity-compose:1.12.4")
