@@ -109,9 +109,10 @@ private fun ContinuePracticeCard(last: LastPractice, onClick: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(20.dp)
         ) {
-            Icon(Icons.AutoMirrored.Outlined.AccessibleForward, null, Modifier.size(30.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("继续做题", style = MaterialTheme.typography.titleLarge)
+            Icon(Icons.AutoMirrored.Outlined.AccessibleForward, null, Modifier.size(32.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("继续做题", style = MaterialTheme.typography.titleMedium, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis)
                 if (subtitle.isNotBlank()) {
                     Text(subtitle, style = MaterialTheme.typography.bodyMedium, maxLines = 2,
                         overflow = TextOverflow.Ellipsis)
@@ -187,7 +188,7 @@ internal fun CoursePage(repo: PracticeRepository, id: String, back: () -> Unit,
                         start(PracticeMode.SEQUENTIAL, null)
                     }
                     ModeTile("模拟考试", Icons.Outlined.Assignment, Modifier.weight(1f), action = exam)
-                    ModeTile("错题重做", Icons.Outlined.Timer, Modifier.weight(1f)) { start(PracticeMode.WRONG, null) }
+                    ModeTile("错题重做", Icons.Outlined.RestartAlt, Modifier.weight(1f)) { start(PracticeMode.WRONG, null) }
                 }
             }
             item {
