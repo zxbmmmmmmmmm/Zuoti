@@ -7,6 +7,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.AccessibleForward
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.*
@@ -29,7 +30,8 @@ import com.zuoti.app.update.AppRelease
 
 @Composable
 internal fun HomePage(repo: PracticeRepository, open: (String) -> Unit, search: () -> Unit, settings: () -> Unit,
-                     importFile: () -> Unit, update: AppRelease? = null) {
+                     importFile: () -> Unit, lastPractice: LastPractice? = null,
+                     resumePractice: (String) -> Unit = {}, update: AppRelease? = null) {
     val courses = remember(repo) { repo.courses() }.collectAsLazyPagingItems()
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize()) {
@@ -40,8 +42,14 @@ internal fun HomePage(repo: PracticeRepository, open: (String) -> Unit, search: 
         update?.let { UpdateBanner(it) }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item { Text(if (courses.itemCount == 0) "我的题库" else "选择课程开始做题",
-                Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.headlineMedium) }
+            if (lastPractice != null) {
+                item(key = "continue-practice") {
+                    ContinuePracticeCard(lastPractice) { resumePractice(lastPractice.session.id) }
+                }
+            } else {
+                item { Text(if (courses.itemCount == 0) "我的题库" else "选择课程开始做题",
+                    Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.headlineMedium) }
+            }
             if (courses.itemCount == 0) item {
                 when (courses.loadState.refresh) {
                     is LoadState.Error -> PageStatus(courses)
@@ -60,7 +68,8 @@ internal fun HomePage(repo: PracticeRepository, open: (String) -> Unit, search: 
             items(courses.itemCount, key = courses.itemKey { it.id }) { index ->
                 courses[index]?.let { course -> CourseCard(course) { open(course.id) } }
             }
-            if (courses.itemCount > 0) item { PageStatus(courses) }
+            val pageStatus = if (courses.loadState.refresh is LoadState.Error) courses.loadState.refresh else courses.loadState.append
+            if (courses.itemCount > 0 && pageStatus !is LoadState.NotLoading) item { PageStatus(courses) }
             item {
                 PaperCard(Modifier.fillMaxWidth(), importFile) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
@@ -70,6 +79,42 @@ internal fun HomePage(repo: PracticeRepository, open: (String) -> Unit, search: 
                             style = MaterialTheme.typography.titleLarge)
                         Icon(Icons.Outlined.ChevronRight, null, tint = colors.onSurfaceVariant)
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContinuePracticeCard(last: LastPractice, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val detail = when (last.session.mode) {
+        PracticeMode.SEQUENTIAL -> last.chapterTitle
+        PracticeMode.WRONG -> "错题重做"
+        PracticeMode.FAVORITE -> "收藏练习"
+        PracticeMode.EXAM -> "模拟考试"
+    }
+    val subtitle = listOf(last.courseTitle, detail).filter { it.isNotBlank() }.joinToString(" ")
+    Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(
+            containerColor = colors.secondaryContainer,
+            contentColor = colors.onSecondaryContainer
+        )
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 24.dp, end = 20.dp, top = 16.dp, bottom = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(20.dp)
+        ) {
+            Icon(Icons.AutoMirrored.Outlined.AccessibleForward, null, Modifier.size(30.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("继续做题", style = MaterialTheme.typography.titleLarge)
+                if (subtitle.isNotBlank()) {
+                    Text(subtitle, style = MaterialTheme.typography.bodyMedium, maxLines = 2,
+                        overflow = TextOverflow.Ellipsis)
                 }
             }
         }

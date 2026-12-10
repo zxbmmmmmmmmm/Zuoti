@@ -94,6 +94,8 @@ interface PracticeDao {
     fun history(questionId: String): PagingSource<Int, Attempt>
     @Query(LAST_SESSION) fun lastSession(courseId: String, mode: PracticeMode): Flow<Session?>
     @Query(LAST_SESSION) suspend fun lastSessionValue(courseId: String, mode: PracticeMode): Session?
+    @Query("SELECT * FROM sessions ORDER BY updatedAt DESC, rowid DESC LIMIT 1")
+    suspend fun latestSessionValue(): Session?
     @Query("SELECT * FROM sessions WHERE courseId=:courseId AND chapterId IS :chapterId AND mode=:mode ORDER BY updatedAt DESC,rowid DESC LIMIT 1")
     suspend fun chapterSession(courseId: String, chapterId: String?, mode: PracticeMode): Session?
     @Query("SELECT * FROM sessions WHERE id=:id") suspend fun session(id: String): Session?

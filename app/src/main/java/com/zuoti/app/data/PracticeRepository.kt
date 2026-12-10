@@ -60,6 +60,46 @@ class PracticeRepository(private val db: ZuotiDatabase) {
         }
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun unfinishedPractice(): Flow<LastPractice?> =
+        db.invalidationTracker.createFlow("sessions", "courses", "chapters", "questions")
+            .map { db.withTransaction { readUnfinishedPractice() } }
+            .distinctUntilChanged()
+            .transformLatest { state ->
+                emit(state)
+                awaitDeadline(state?.session)
+            }
+
+    private suspend fun readUnfinishedPractice(): LastPractice? {
+        val latest = dao.latestSessionValue() ?: return null
+        val session = currentSession(latest.id) ?: return null
+        if (session.finishedAt != null) return null
+        val questionId = session.questionIds.getOrNull(session.index) ?: return null
+        val question = dao.question(questionId) ?: return null
+        val course = dao.courseValue(session.courseId) ?: return null
+        val chapterTitle = dao.chapterTitle(session.chapterId ?: question.chapterId).orEmpty()
+        return LastPractice(session, course.title, chapterTitle)
+    }
+
+    suspend fun resumeSession(sessionId: String): Session? = db.withTransaction {
+        val session = currentSession(sessionId) ?: return@withTransaction null
+        if (session.finishedAt != null) return@withTransaction null
+        val now = System.currentTimeMillis()
+        if (session.mode == PracticeMode.SEQUENTIAL) {
+            val ids = dao.orderedIds(session.courseId, session.chapterId, QuestionFilter.ALL.name)
+            if (ids.isEmpty()) return@withTransaction null
+            val selectedId = session.questionIds.getOrNull(session.index)
+            val index = ids.indexOf(selectedId).coerceAtLeast(0)
+            val updated = session.copy(questionIds = ids, index = index, updatedAt = now)
+            dao.setSession(updated)
+            return@withTransaction updated
+        }
+        val questionId = session.questionIds.getOrNull(session.index) ?: return@withTransaction null
+        if (dao.question(questionId) == null) return@withTransaction null
+        dao.touch(session.id, now)
+        session.copy(updatedAt = now)
+    }
+
     suspend fun startPractice(
         courseId: String,
         chapterId: String? = null,

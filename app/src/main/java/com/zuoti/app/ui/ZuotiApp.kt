@@ -145,11 +145,26 @@ fun ZuotiApp(repo: PracticeRepository, transfer: JsonTransfer) {
         pick.launch(arrayOf("application/json", "text/*", "application/octet-stream"))
     }
     val chooseImportSource = { importSources = true }
+    val lastPractice by remember(repo) { repo.unfinishedPractice() }.collectAsState(null)
     val start: (String, String?, PracticeMode, String?) -> Unit = { course, chapter, mode, question ->
         run {
             val id = repo.startPractice(course, chapter, mode, question)
             if (id != null) push("practice", id)
             else noticeScope.launch { snacks.showSnackbar("当前没有可练习的题目") }
+        }
+    }
+    val resume: (String) -> Unit = { sessionId ->
+        run {
+            if (stack.last() == "home") {
+                val session = repo.resumeSession(sessionId)
+                if (stack.last() == "home") {
+                    if (session != null) {
+                        stack = listOf("home", pageRoute("course", session.courseId), pageRoute("practice", session.id))
+                    } else {
+                        noticeScope.launch { snacks.showSnackbar("上次做题已结束") }
+                    }
+                }
+            }
         }
     }
     StudyTheme {
@@ -161,7 +176,7 @@ fun ZuotiApp(repo: PracticeRepository, transfer: JsonTransfer) {
                     val parts = remember(page) { page.split('/').map(Uri::decode) }
                     when (parts.first()) {
                         "home" -> HomePage(repo, { push("course", it) }, { push("search") }, { push("settings") },
-                            chooseImportSource, updates.available)
+                            chooseImportSource, lastPractice, resume, updates.available)
                         "files", "settings" -> SettingsPage(::pop, swipeSubmit, onSwipeSubmitChange = { enabled ->
                             swipeSubmit = enabled
                             browsingPrefs.edit().putBoolean("swipeSubmit", enabled).apply()

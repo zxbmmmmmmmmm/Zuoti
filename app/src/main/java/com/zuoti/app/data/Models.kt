@@ -137,6 +137,7 @@ data class SessionAnswer(
 data class CourseRow(val id: String, val title: String, val done: Int, val total: Int)
 data class ChapterRow(val id: String, val courseId: String, val title: String, val position: Int, val done: Int, val total: Int)
 data class QuestionRow(val id: String, val chapterId: String, val courseId: String, val chapterTitle: String, val prompt: String, val type: QuestionType)
+data class LastPractice(val session: Session, val courseTitle: String, val chapterTitle: String)
 data class PracticeScreen(
     val session: Session,
     val question: Question,
