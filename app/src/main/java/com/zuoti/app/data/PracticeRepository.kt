@@ -33,6 +33,7 @@ class PracticeRepository(private val db: ZuotiDatabase) {
         paged { dao.questions(courseId, filter.name, search.trim()) }
     fun history(questionId: String) = paged { dao.history(questionId) }
     fun wrongBook(courseId: String?, search: String) = paged { dao.wrongBook(courseId, search.trim()) }
+    fun browseQuestions(courseId: String, chapterId: String?) = dao.browseQuestions(courseId, chapterId)
     fun paperQuestions(ids: List<String>) = db.invalidationTracker.createFlow("questions").map {
         db.withTransaction { ids.chunked(900).flatMap { dao.questionsByIds(it) }.associateBy { it.id } }
     }

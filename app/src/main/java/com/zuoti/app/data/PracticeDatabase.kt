@@ -40,6 +40,7 @@ private const val LAST_SESSION = """
 data class SessionCounts(val correct: Int, val pending: Int, val answered: Int)
 data class WrongBookQuestion(@Embedded val question: Question, val courseId: String, val chapterTitle: String,
                              val lastAnswer: List<String>)
+data class BrowseQuestion(@Embedded val question: Question, val chapterTitle: String, val favorite: Boolean)
 data class ExamDeadline(val id: String, val deadline: Long)
 data class ExamQuestionCount(val chapterId: String, val type: QuestionType, val total: Int)
 data class PickerQuestion(val questionId: String, val answer: List<String>, val submitted: Boolean,
@@ -68,6 +69,13 @@ interface PracticeDao {
         WHERE (:courseId IS NULL OR ch.courseId = :courseId) AND instr(lower(q.prompt), lower(:search)) > 0
           AND 0 = """ + LAST_GRADED_CORRECT + " ORDER BY ch.courseId,ch.position,ch.id,q.position,q.id")
     fun wrongBook(courseId: String?, search: String): PagingSource<Int, WrongBookQuestion>
+
+    @Query("""SELECT q.*, ch.title AS chapterTitle, (f.questionId IS NOT NULL) AS favorite
+        FROM questions q JOIN chapters ch ON q.chapterId = ch.id
+        LEFT JOIN favorites f ON f.questionId = q.id
+        WHERE ch.courseId = :courseId AND (:chapterId IS NULL OR ch.id = :chapterId)
+        ORDER BY ch.position, ch.id, q.position, q.id""")
+    fun browseQuestions(courseId: String, chapterId: String?): Flow<List<BrowseQuestion>>
 
     @Query("SELECT q.id " + QUESTION_FROM + " AND (:chapterId IS NULL OR ch.id = :chapterId) ORDER BY ch.position,ch.id,q.position,q.id")
     suspend fun orderedIds(courseId: String, chapterId: String?, filter: String): List<String>

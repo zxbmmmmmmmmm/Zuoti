@@ -8,6 +8,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.AccessibleForward
+import androidx.compose.material.icons.automirrored.outlined.LibraryBooks
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.*
@@ -148,7 +149,7 @@ internal fun CourseCard(title: String, open: (() -> Unit)?, details: @Composable
 
 @Composable
 internal fun CoursePage(repo: PracticeRepository, id: String, back: () -> Unit,
-                       start: (PracticeMode, String?) -> Unit, list: (QuestionFilter) -> Unit,
+                       start: (PracticeMode, String?) -> Unit, browse: () -> Unit, list: (QuestionFilter) -> Unit,
                        exam: () -> Unit, export: (String, Boolean) -> Unit, update: () -> Unit, delete: () -> Unit) {
     val course by remember(repo, id) { repo.course(id) }.collectAsState(null)
     val chapters = remember(repo, id) { repo.chapters(id) }.collectAsLazyPagingItems()
@@ -192,7 +193,16 @@ internal fun CoursePage(repo: PracticeRepository, id: String, back: () -> Unit,
                 }
             }
             item {
-                PaperCard(Modifier.padding(top = 8.dp).fillMaxWidth(), { list(QuestionFilter.WRONG) }) {
+                PaperCard(Modifier.padding(top = 8.dp).fillMaxWidth(), browse) {
+                    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        ListLeadingIcon(Icons.AutoMirrored.Outlined.LibraryBooks)
+                        Text("浏览题库", Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.titleMedium)
+                        Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            item {
+                PaperCard(Modifier.fillMaxWidth(), { list(QuestionFilter.WRONG) }) {
                     Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         ListLeadingIcon(Icons.Outlined.MenuBook)
                         Text("错题本", Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.titleMedium)

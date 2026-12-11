@@ -187,6 +187,12 @@ fun ZuotiApp(repo: PracticeRepository, transfer: JsonTransfer) {
                             exportCourseId = null
                             save.launch("做题-完整备份.json")
                         }
+                        "ai-import" -> AiImportPage(
+                            back = ::pop,
+                            importLocalJson = { pickFile() },
+                            showNotice = { message -> noticeScope.launch { snacks.showSnackbar(message) } },
+                            showError = { message -> error = message }
+                        )
                         "xuexitong" -> XuexitongImportPage(::pop, active) { bank, returnHomeAfterImport ->
                             val details = transfer.previewOnlineBank(bank.file)
                             val note = buildList {
@@ -218,6 +224,7 @@ fun ZuotiApp(repo: PracticeRepository, transfer: JsonTransfer) {
                             }
                         }
                         "course" -> CoursePage(repo, parts[1], ::pop, { mode, chapter -> start(parts[1], chapter, mode, null) },
+                            { push("browse", parts[1]) },
                             { filter -> push("list", parts[1], filter.name) }, { push("exam", parts[1]) },
                             export = { title, includeRecords ->
                                 exportCourseId = parts[1]
@@ -226,7 +233,14 @@ fun ZuotiApp(repo: PracticeRepository, transfer: JsonTransfer) {
                                 save.launch("${title.replace('/', '_').replace('\\', '_')}-$suffix.json")
                             },
                             update = { pickFile(parts[1]) },
-                            delete = { fileJob { repo.deleteCourse(parts[1]); if (stack.last() == page) pop() } })
+                            delete = {
+                                fileJob {
+                                    repo.deleteCourse(parts[1])
+                                    BrowseProgressStore.open(context).clearCourse(parts[1])
+                                    if (stack.last() == page) pop()
+                                }
+                            })
+                        "browse" -> QuestionBankBrowsePage(repo, parts[1], run, ::pop)
                         "search", "list" -> {
                             val course = parts.getOrNull(1)
                             val filter = parts.getOrNull(2)?.let(QuestionFilter::valueOf) ?: QuestionFilter.ALL
@@ -272,7 +286,10 @@ fun ZuotiApp(repo: PracticeRepository, transfer: JsonTransfer) {
             UpdateDialog(updates.result, onDismiss = { showUpdateCheck = false }, onRetry = updates::check)
         }
         if (importSources) {
-            ImportSourceSheet(onDismiss = { importSources = false }, local = {
+            ImportSourceSheet(onDismiss = { importSources = false }, ai = {
+                importSources = false
+                push("ai-import")
+            }, local = {
                 importSources = false
                 pickFile()
             }, online = {
@@ -317,12 +334,13 @@ fun ZuotiApp(repo: PracticeRepository, transfer: JsonTransfer) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ImportSourceSheet(onDismiss: () -> Unit, local: () -> Unit, online: () -> Unit,
+private fun ImportSourceSheet(onDismiss: () -> Unit, ai: () -> Unit, local: () -> Unit, online: () -> Unit,
                               yuketang: () -> Unit, sample: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("选择导入方式", style = MaterialTheme.typography.titleLarge)
+            FileAction("通过AI创建题库", "借助 AI 将 Word、PDF 等资料转为题库 JSON", Icons.Outlined.AutoAwesome, ai)
             FileAction("本地", "题库、做题记录或完整备份 JSON", Icons.Outlined.FileOpen, local)
             FileAction("学习通", "登录后选择自测课程", Icons.Outlined.School, online)
             FileAction("雨课堂", "选择服务器并导入已完成作业", Icons.Outlined.CloudDownload, yuketang)

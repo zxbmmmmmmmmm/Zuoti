@@ -1,8 +1,33 @@
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.tasks.InputFile
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.TaskAction
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
     id("com.google.devtools.ksp")
+}
+
+abstract class CopyFormatDocAssetTask : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val sourceFile: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun copyDoc() {
+        val target = outputDir.file("json_format_doc.md").get().asFile
+        target.parentFile.mkdirs()
+        sourceFile.get().asFile.copyTo(target, overwrite = true)
+    }
 }
 
 val firebaseEnabled = layout.projectDirectory.file("google-services.json").asFile.isFile
@@ -31,6 +56,16 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+}
+
+androidComponents {
+    onVariants { variant ->
+        val taskName = "copyFormatDocAsset${variant.name.replaceFirstChar { it.uppercase() }}"
+        val copyTask = tasks.register<CopyFormatDocAssetTask>(taskName) {
+            sourceFile.set(rootProject.layout.projectDirectory.file("docs/JSON格式.md"))
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(copyTask, CopyFormatDocAssetTask::outputDir)
+    }
 }
 kotlin {
     compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
