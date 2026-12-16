@@ -253,7 +253,9 @@ fun ZuotiApp(repo: PracticeRepository, transfer: JsonTransfer) {
                                 start(row.courseId, if (filter == QuestionFilter.ALL) row.chapterId else null, mode, row.id)
                             }
                         }
-                        "practice" -> PracticePage(repo, parts[1], run, ::pop, active, swipeSubmit, cancelExam = {
+                        "practice", "exam-paper" -> PracticePage(repo, parts[1], run, ::pop, active, swipeSubmit,
+                            initialReview = parts.first() == "exam-paper",
+                            initialMemorizeLayout = parts.getOrNull(2)?.let(MemorizeLayout::valueOf), cancelExam = {
                             run {
                                 if (repo.cancelExam(parts[1]) && stack.last() == page) pop()
                             }
@@ -266,18 +268,25 @@ fun ZuotiApp(repo: PracticeRepository, transfer: JsonTransfer) {
                                     }
                                 }
                             }
-                        }) { course, chapter, mode ->
+                        }) { session, chapter, memorizeLayout ->
                             run {
                                 if (stack.last() == page) {
-                                    val next = repo.startPractice(course, chapter, mode)
+                                    val next = repo.startPractice(session.courseId, chapter, session.mode,
+                                        fromStart = memorizeLayout != null)
                                     if (stack.last() == page) {
-                                        if (next != null) stack = stack.dropLast(1) + pageRoute("practice", next)
-                                        else noticeScope.launch { snacks.showSnackbar("当前没有可练习的题目") }
+                                        if (next != null) {
+                                            val target = if (memorizeLayout == null) pageRoute("practice", next)
+                                                else pageRoute("practice", next, memorizeLayout.name)
+                                            stack = stack.dropLast(1) + target
+                                        } else noticeScope.launch { snacks.showSnackbar("当前没有可练习的题目") }
                                     }
                                 }
                             }
                         }
-                        "exam" -> ExamSetup(repo, parts[1], run, ::pop) { id -> push("practice", id) }
+                        "exam" -> ExamSetup(repo, parts[1], run, ::pop,
+                            history = { push("exam-history", parts[1]) }, open = { push("practice", it) })
+                        "exam-history" -> ExamHistoryPage(repo, parts[1], ::pop,
+                            openPaper = { push("exam-paper", it) }, openResult = { push("practice", it) })
                     }
                 }
             }

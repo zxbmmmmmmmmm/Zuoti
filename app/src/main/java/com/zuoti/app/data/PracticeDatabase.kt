@@ -36,8 +36,15 @@ private const val LAST_SESSION = """
     SELECT * FROM sessions WHERE courseId = :courseId AND mode = :mode
     ORDER BY CASE WHEN mode='EXAM' AND finishedAt IS NULL THEN 0 ELSE 1 END, updatedAt DESC, rowid DESC LIMIT 1
 """
+private const val SESSION_COUNTS = """
+    COUNT(CASE WHEN a.correct = 1 THEN 1 END) AS correct,
+    COUNT(CASE WHEN a.id IS NOT NULL AND a.correct IS NULL THEN 1 END) AS pending,
+    COUNT(a.id) AS answered
+"""
 
 data class SessionCounts(val correct: Int, val pending: Int, val answered: Int)
+data class ExamHistoryEntry(val id: String, val startedAt: Long, val finishedAt: Long,
+                            val questionIds: List<String>, @Embedded val counts: SessionCounts)
 data class WrongBookQuestion(@Embedded val question: Question, val courseId: String, val chapterTitle: String,
                              val lastAnswer: List<String>)
 data class BrowseQuestion(@Embedded val question: Question, val chapterTitle: String, val favorite: Boolean)
@@ -91,6 +98,15 @@ interface PracticeDao {
     """)
     fun examQuestionCounts(courseId: String): Flow<List<ExamQuestionCount>>
 
+    @Query("""SELECT s.id, s.startedAt, s.finishedAt, s.questionIds, """ + SESSION_COUNTS + """
+        FROM sessions s
+        LEFT JOIN session_answers sa ON sa.sessionId = s.id
+        LEFT JOIN attempts a ON a.id = sa.attemptId
+        WHERE s.courseId = :courseId AND s.mode = 'EXAM' AND s.finishedAt IS NOT NULL
+        GROUP BY s.id
+        ORDER BY s.finishedAt DESC, s.rowid DESC""")
+    fun examHistory(courseId: String): Flow<List<ExamHistoryEntry>>
+
     @Query("""
         SELECT q.id FROM questions q JOIN chapters ch ON q.chapterId = ch.id
         WHERE ch.courseId = :courseId AND ch.id IN (:chapterIds) AND q.type IN (:types)
@@ -140,10 +156,7 @@ interface PracticeDao {
     @Query("SELECT EXISTS(SELECT 1 FROM favorites WHERE questionId=:id)") suspend fun isFavorite(id: String): Boolean
     @Query("DELETE FROM favorites WHERE questionId=:id") suspend fun removeFavorite(id: String)
 
-    @Query("""
-        SELECT COUNT(CASE WHEN a.correct = 1 THEN 1 END) AS correct,
-          COUNT(CASE WHEN a.id IS NOT NULL AND a.correct IS NULL THEN 1 END) AS pending,
-          COUNT(a.id) AS answered
+    @Query("SELECT " + SESSION_COUNTS + """
         FROM session_answers sa JOIN attempts a ON sa.attemptId=a.id WHERE sa.sessionId=:sessionId
     """)
     suspend fun sessionCounts(sessionId: String): SessionCounts

@@ -16,7 +16,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -369,42 +368,16 @@ private fun BrowseQuestionList(
                 Modifier.fillMaxWidth().padding(vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
+                QuestionHeader(favorite = row.favorite, onToggleFavorite = { onToggleFavorite(q.id) }) {
                     Text(
                         header,
-                        modifier = Modifier.weight(1f),
                         style = MaterialTheme.typography.labelLarge,
                         color = colors.primary,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
-                    IconToggleButton(
-                        checked = row.favorite,
-                        onCheckedChange = { onToggleFavorite(q.id) }
-                    ) {
-                        Icon(
-                            if (row.favorite) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                            if (row.favorite) "取消收藏" else "收藏",
-                            tint = if (row.favorite) colors.primary else colors.onSurfaceVariant
-                        )
-                    }
                 }
-                QuestionPrompt(q, showFeedback = true)
-                if (q.options.isNotEmpty()) {
-                    AnswerEditor(q, emptyList(), editable = false, showFeedback = true) {}
-                }
-                PaperCard(Modifier.fillMaxWidth()) {
-                    Column(
-                        Modifier.fillMaxWidth().padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        AnswerReference(q)
-                    }
-                }
+                QuestionWithReference(q)
             }
             if (index < questions.lastIndex) {
                 HorizontalDivider(

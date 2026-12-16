@@ -24,6 +24,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -51,6 +52,17 @@ import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
 
+internal enum class MemorizeLayout { PAGED, WHOLE_PAPER }
+
+@Composable
+private fun nextPracticeChapter(repo: PracticeRepository, session: Session): ChapterRow? {
+    if (session.mode != PracticeMode.SEQUENTIAL || session.chapterId == null) return null
+    val chapters by remember(repo, session.courseId) { repo.chapterList(session.courseId) }.collectAsState(emptyList())
+    return remember(chapters, session.chapterId) {
+        chapters.asSequence().dropWhile { it.id != session.chapterId }.drop(1).firstOrNull { it.total > 0 }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PracticePage(
@@ -60,9 +72,11 @@ internal fun PracticePage(
     back: () -> Unit,
     active: Boolean,
     swipeSubmit: Boolean,
+    initialReview: Boolean,
+    initialMemorizeLayout: MemorizeLayout?,
     cancelExam: () -> Unit,
     restart: () -> Unit,
-    continuePractice: (String, String?, PracticeMode) -> Unit
+    continuePractice: (Session, String?, MemorizeLayout?) -> Unit
 ) {
     val current by remember(repo, id) { repo.screen(id) }.collectAsState(null)
     val screen = current
@@ -71,19 +85,15 @@ internal fun PracticePage(
         return
     }
     val session = screen.session
-    var review by rememberSaveable(id) { mutableStateOf(false) }
-    var reviewStart by rememberSaveable(id) { mutableIntStateOf(0) }
-    val pages = when {
-        session.finishedAt == null -> listOf("questions")
-        review -> listOf("result", "review")
-        else -> listOf("result")
+    var finishedPages by rememberSaveable(id) {
+        mutableStateOf(listOf(if (initialReview) "review" else "result"))
     }
-    PageTransitions(pages, { review = false }, active) { page, current ->
+    var reviewStart by rememberSaveable(id) { mutableIntStateOf(0) }
+    val pages = if (session.finishedAt == null) listOf("questions") else finishedPages
+    val showResult = { finishedPages = listOf("result") }
+    PageTransitions(pages, showResult, active) { page, current ->
         if (page == "result") {
-            val nextChapter = if (session.mode == PracticeMode.SEQUENTIAL && session.chapterId != null) {
-                val chapters by remember(repo, session.courseId) { repo.chapterList(session.courseId) }.collectAsState(emptyList())
-                chapters.dropWhile { it.id != session.chapterId }.drop(1).firstOrNull { it.total > 0 }
-            } else null
+            val nextChapter = nextPracticeChapter(repo, session)
             val wrongRemaining = if (session.mode == PracticeMode.WRONG) {
                 val remaining by remember(repo, session.courseId, session.chapterId) {
                     repo.hasWrongQuestions(session.courseId, session.chapterId)
@@ -91,20 +101,22 @@ internal fun PracticePage(
                 remaining
             } else null
             SessionResult(screen, back, nextChapter, wrongRemaining, { chapter ->
-                continuePractice(session.courseId, chapter, session.mode)
+                continuePractice(session, chapter, null)
             }) {
                 run {
                     val start = if (screen.pendingCount > 0) repo.firstPendingIndex(id) ?: 0 else 0
                     repo.move(id, start)
                     reviewStart = start
-                    review = true
+                    finishedPages = listOf("result", "review")
                 }
             }
         } else {
             val reviewing = page == "review"
-            val goBack: () -> Unit = if (reviewing) ({ review = false }) else back
-            PracticeQuestions(repo, id, screen, run, goBack, reviewing, current, swipeSubmit, cancelExam, restart,
-                initialPage = if (reviewing) reviewStart else screen.session.index)
+            val goBack = if (reviewing && pages.size > 1) showResult else back
+            PracticeQuestions(repo, id, screen, run, goBack, showResult, reviewing, current, swipeSubmit, cancelExam, restart,
+                initialPage = if (reviewing) reviewStart else session.index,
+                initialMemorizeLayout = if (reviewing) null else initialMemorizeLayout,
+                onNextChapter = { chapter, layout -> continuePractice(session, chapter, layout) })
         }
     }
 }
@@ -112,13 +124,15 @@ internal fun PracticePage(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PracticeQuestions(repo: PracticeRepository, id: String, screen: PracticeScreen, run: RunAction,
-                              back: () -> Unit, reviewing: Boolean, current: Boolean, swipeSubmit: Boolean,
-                              cancelExam: () -> Unit, restart: () -> Unit, initialPage: Int) {
+                              back: () -> Unit, showResult: () -> Unit, reviewing: Boolean, current: Boolean, swipeSubmit: Boolean,
+                              cancelExam: () -> Unit, restart: () -> Unit, initialPage: Int,
+                              initialMemorizeLayout: MemorizeLayout?, onNextChapter: (String, MemorizeLayout) -> Unit) {
     val session = screen.session
     val q = screen.question
     val exam = session.mode == PracticeMode.EXAM
     val liveExam = exam && session.finishedAt == null
     val submitsEachAnswer = session.submitsEachAnswer
+    val deferFeedback = liveExam && !submitsEachAnswer
     var history by rememberSaveable { mutableStateOf(false) }
     var picker by rememberSaveable { mutableStateOf(false) }
     var submitExam by rememberSaveable { mutableStateOf(false) }
@@ -126,12 +140,19 @@ private fun PracticeQuestions(repo: PracticeRepository, id: String, screen: Prac
     var confirmFinish by rememberSaveable { mutableStateOf(false) }
     var confirmRestart by rememberSaveable(id) { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
-    var wholePaper by rememberSaveable(id) { mutableStateOf(false) }
+    var wholePaper by rememberSaveable(id) { mutableStateOf(initialMemorizeLayout == MemorizeLayout.WHOLE_PAPER) }
+    val canMemorize = session.mode == PracticeMode.SEQUENTIAL && session.finishedAt == null && !reviewing
+    var memorizeEnabled by rememberSaveable(id) { mutableStateOf(initialMemorizeLayout != null) }
+    val memorizing = canMemorize && memorizeEnabled
+    val readOnly = reviewing || memorizing
+    val entries = if (wholePaper || picker || deferFeedback) {
+        remember(repo, id) { repo.pickerQuestions(id) }.collectAsState(null).value
+    } else null
     val attempt = screen.attempt
     var localAnswer by remember(id, q.id, attempt?.id, reviewing, wholePaper) { mutableStateOf<List<String>?>(null) }
     val answer = localAnswer ?: screen.answer
     var revealFeedbackFor by remember(id) { mutableStateOf<String?>(null) }
-    val editable = attempt == null && !reviewing
+    val editable = attempt == null && !readOnly
     val colors = MaterialTheme.colorScheme
     val focus = LocalFocusManager.current
     val count = session.questionIds.size
@@ -141,6 +162,9 @@ private fun PracticeQuestions(repo: PracticeRepository, id: String, screen: Prac
     val list = key(wholePaper) { rememberLazyListState(initialFirstVisibleItemIndex = modeStart) }
     val visibleIndex by remember(wholePaper, pager, list) {
         derivedStateOf { if (wholePaper) list.firstVisibleItemIndex else pager.currentPage }
+    }
+    val atPaperEnd by remember(list) {
+        derivedStateOf { list.layoutInfo.totalItemsCount > 0 && !list.canScrollForward }
     }
     fun switchMode() {
         focus.clearFocus()
@@ -208,6 +232,26 @@ private fun PracticeQuestions(repo: PracticeRepository, id: String, screen: Prac
         if (screen.answeredCount < count) confirmFinish = true
         else run { repo.finishPractice(id) }
     }
+    val nextChapter = if (memorizing) {
+        nextPracticeChapter(repo, session)?.takeIf { !wholePaper || atPaperEnd }
+    } else null
+    val endLabel = when {
+        nextChapter != null -> "下一章"
+        memorizing -> "退出背题"
+        reviewing -> "查看结果"
+        liveExam -> "交卷"
+        else -> "结束练习"
+    }
+    fun onEnd() {
+        when {
+            nextChapter != null -> onNextChapter(nextChapter.id,
+                if (wholePaper) MemorizeLayout.WHOLE_PAPER else MemorizeLayout.PAGED)
+            memorizing -> memorizeEnabled = false
+            reviewing -> showResult()
+            liveExam -> { focus.clearFocus(); submitExam = true }
+            else -> endPractice()
+        }
+    }
     Column(Modifier.fillMaxSize()) {
         val title = when {
             wholePaper -> "整卷浏览"
@@ -218,8 +262,19 @@ private fun PracticeQuestions(repo: PracticeRepository, id: String, screen: Prac
             else -> screen.chapterTitle
         }
         PageHeader(title, back) {
-            TextButton(onClick = { focus.clearFocus(); picker = true }) {
-                Text("${visibleIndex + 1} / $count", style = MaterialTheme.typography.labelLarge)
+            if (canMemorize) {
+                FilterChip(
+                    selected = memorizing,
+                    onClick = {
+                        focus.clearFocus()
+                        memorizeEnabled = !memorizing
+                    },
+                    label = { Text("背题模式") },
+                    leadingIcon = {
+                        Icon(if (memorizing) Icons.Outlined.Check else Icons.AutoMirrored.Outlined.MenuBook,
+                            null, Modifier.size(FilterChipDefaults.IconSize))
+                    }
+                )
             }
             Box {
                 IconButton(enabled = wholePaper || ready, onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "更多操作") }
@@ -228,12 +283,12 @@ private fun PracticeQuestions(repo: PracticeRepository, id: String, screen: Prac
                         onClick = { menu = false; picker = true })
                     if (!wholePaper && !liveExam) DropdownMenuItem(text = { Text("本题历史") }, leadingIcon = { Icon(Icons.Outlined.History, null) },
                         onClick = { menu = false; history = true })
-                    if (!wholePaper && !exam && !reviewing && session.mode != PracticeMode.WRONG && attempt?.correct != null) {
+                    if (!wholePaper && !exam && !readOnly && session.mode != PracticeMode.WRONG && attempt?.correct != null) {
                         DropdownMenuItem(text = { Text("重做本题") },
                             leadingIcon = { Icon(Icons.Outlined.Replay, null) },
                             onClick = { menu = false; run { repo.retry(id, q.id) } })
                     }
-                    if (!reviewing && session.finishedAt == null) DropdownMenuItem(text = { Text("重新开始") },
+                    if (!readOnly && session.finishedAt == null) DropdownMenuItem(text = { Text("重新开始") },
                         leadingIcon = { Icon(Icons.Outlined.RestartAlt, null) },
                         onClick = { menu = false; focus.clearFocus(); confirmRestart = true })
                     if (liveExam) {
@@ -244,32 +299,23 @@ private fun PracticeQuestions(repo: PracticeRepository, id: String, screen: Prac
                             confirmCancelExam = true
                         })
                     }
-                    if (!exam && !reviewing) DropdownMenuItem(text = { Text("结束练习") },
+                    if (!exam && !readOnly) DropdownMenuItem(text = { Text("结束练习") },
                         onClick = { menu = false; endPractice() })
                     if (reviewing) DropdownMenuItem(text = { Text(if (exam) "考试结果" else "练习总结") },
-                        onClick = { menu = false; back() })
+                        onClick = { menu = false; showResult() })
                 }
             }
         }
         if (wholePaper) {
             if (liveExam && session.deadline != null) Box(Modifier.padding(horizontal = 20.dp)) { Countdown(session.deadline) }
-            WholePaperQuestions(repo, session, reviewing, list, run, Modifier.weight(1f))
-            Button(onClick = {
-                when {
-                    reviewing -> back()
-                    liveExam -> { focus.clearFocus(); submitExam = true }
-                    else -> endPractice()
-                }
-            }, modifier = Modifier.align(Alignment.End).padding(horizontal = 16.dp, vertical = 8.dp)) {
-                Text(when { reviewing -> "查看结果"; liveExam -> "交卷"; else -> "结束练习" })
-            }
+            WholePaperQuestions(repo, session, entries, reviewing, memorizing, list, run, Modifier.weight(1f))
         } else {
             SwipeSubmitArea(
                 pageForSwipe = {
                     val target = pager.targetPage
                     val pageId = session.questionIds[target]
                     when {
-                        !current || !swipeSubmit || reviewing || session.finishedAt != null -> null
+                        !current || !swipeSubmit || readOnly || session.finishedAt != null -> null
                         pageId in swipeAnswers && pageId !in pendingSubmissions -> target to PracticeSwipe.SUBMIT
                         target == count - 1 && !exam && (lastPageSubmitted || pageId in pendingSubmissions) ->
                             target to PracticeSwipe.FINISH
@@ -312,7 +358,7 @@ private fun PracticeQuestions(repo: PracticeRepository, id: String, screen: Prac
                     SideEffect {
                         if (page == count - 1) lastPageSubmitted = result != null
                         if (result != null) pendingSubmissions.remove(pageId)
-                        if (!reviewing && submitsEachAnswer && result == null &&
+                        if (!readOnly && submitsEachAnswer && result == null &&
                             session.canSubmitAnswer(question, values, fromSwipe = true)) {
                             swipeAnswers[pageId] = question to values
                         } else {
@@ -326,8 +372,15 @@ private fun PracticeQuestions(repo: PracticeRepository, id: String, screen: Prac
                         if (liveExam && session.deadline != null) Countdown(session.deadline)
                         else if (exam || reviewing || session.mode == PracticeMode.WRONG)
                             Text(content.chapterTitle, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
-                        Surface(shape = MaterialTheme.shapes.medium, color = colors.primaryContainer, contentColor = colors.onPrimaryContainer) {
-                            Text(question.type.displayName, Modifier.padding(horizontal = 12.dp, vertical = 5.dp), style = MaterialTheme.typography.labelLarge)
+                        QuestionHeader(favorite = content.favorite, enabled = active && ready,
+                            onToggleFavorite = { run { repo.toggleFavorite(question.id) } }) {
+                            Surface(shape = MaterialTheme.shapes.medium, color = colors.primaryContainer, contentColor = colors.onPrimaryContainer) {
+                                Text(question.type.displayName, Modifier.padding(horizontal = 12.dp, vertical = 5.dp), style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                        if (memorizing) {
+                            QuestionWithReference(question)
+                            return@Column
                         }
                         QuestionPrompt(question, showFeedback)
                         val displayedAnswer = when {
@@ -355,12 +408,25 @@ private fun PracticeQuestions(repo: PracticeRepository, id: String, screen: Prac
                     }
                 }
             }
+        }
+        val completed = when {
+            memorizing -> if (wholePaper && atPaperEnd) count else visibleIndex + 1
+            deferFeedback -> remember(entries) {
+                entries?.values?.count { entry -> entry.answer.any { it.isNotBlank() } }
+            }
+            else -> screen.answeredCount
+        }
+        PracticeProgressBar(screen, completed, memorizing, showResults = !memorizing && !deferFeedback)
+        if (wholePaper) {
+            Button(onClick = ::onEnd, modifier = Modifier.align(Alignment.End).padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Text(endLabel)
+            }
+        } else {
             Surface(color = colors.surfaceContainer) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconToggleButton(checked = screen.favorite, enabled = ready, onCheckedChange = { run { repo.toggleFavorite(q.id) } }) {
-                        Icon(if (screen.favorite) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                            if (screen.favorite) "取消收藏" else "收藏", tint = if (screen.favorite) colors.primary else colors.onSurfaceVariant)
+                    TextButton(onClick = { focus.clearFocus(); picker = true }) {
+                        Text("${visibleIndex + 1} / $count", style = MaterialTheme.typography.labelLarge)
                     }
                     FilledTonalButton(onClick = { move(index - 1) }, enabled = ready && index > 0,
                         modifier = Modifier.weight(1f)) {
@@ -370,17 +436,13 @@ private fun PracticeQuestions(repo: PracticeRepository, id: String, screen: Prac
                         submitting && !exam && blankAnswer -> "查看答案"
                         submitting -> "提交答案"
                         !last -> "下一题"
-                        liveExam -> "交卷"
-                        reviewing -> "查看结果"
-                        else -> "结束练习"
+                        else -> endLabel
                     }
                     Button(onClick = {
                         when {
                             submitting -> enqueueSubmission(q, answer)
                             !last -> move(index + 1)
-                            liveExam -> submitExam = true
-                            reviewing -> back()
-                            else -> endPractice()
+                            else -> onEnd()
                         }
                     }, enabled = ready && (!submitting || session.canSubmitAnswer(q, answer)),
                         modifier = Modifier.weight(1.15f)) {
@@ -416,7 +478,6 @@ private fun PracticeQuestions(repo: PracticeRepository, id: String, screen: Prac
         confirmButton = { Button(onClick = { confirmFinish = false; run { repo.finishPractice(id) } }) { Text("确认结束") } },
         dismissButton = { TextButton(onClick = { confirmFinish = false }) { Text("继续作答") } })
     if (picker) ModalBottomSheet(onDismissRequest = { picker = false }, modifier = Modifier.fillMaxHeight()) {
-        val questions by remember(repo, id) { repo.pickerQuestions(id) }.collectAsState(null)
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween) {
             SectionTitle("选择题号")
@@ -424,8 +485,7 @@ private fun PracticeQuestions(repo: PracticeRepository, id: String, screen: Prac
                 Text(if (wholePaper) "逐题浏览" else "整卷浏览")
             }
         }
-        val loaded = questions
-        if (loaded == null) {
+        if (entries == null) {
             Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         } else {
             LazyVerticalGrid(GridCells.Adaptive(80.dp), Modifier.fillMaxWidth().weight(1f),
@@ -433,8 +493,8 @@ private fun PracticeQuestions(repo: PracticeRepository, id: String, screen: Prac
                 contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(count, key = { session.questionIds[it] }) { i ->
-                    val entry = loaded[session.questionIds[i]]
-                    QuestionNumber(i + 1, visibleIndex == i, entry, liveExam && !submitsEachAnswer) { picker = false; move(i) }
+                    val entry = entries[session.questionIds[i]]
+                    QuestionNumber(i + 1, visibleIndex == i, entry, deferFeedback) { picker = false; move(i) }
                 }
             }
         }
@@ -497,6 +557,36 @@ private fun Countdown(deadline: Long) {
     val secs = ((deadline - now + 999) / 1000).coerceAtLeast(0)
     Text(String.format(Locale.ROOT, "剩余 %02d:%02d", secs / 60, secs % 60),
         style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+}
+
+@Composable
+internal fun QuestionHeader(
+    favorite: Boolean,
+    onToggleFavorite: () -> Unit,
+    enabled: Boolean = true,
+    label: @Composable () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) { label() }
+        IconToggleButton(checked = favorite, enabled = enabled, onCheckedChange = { onToggleFavorite() }) {
+            Icon(if (favorite) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                if (favorite) "取消收藏" else "收藏", tint = if (favorite) colors.primary else colors.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+internal fun QuestionWithReference(q: Question) {
+    QuestionPrompt(q, showFeedback = true)
+    if (q.options.isNotEmpty()) {
+        AnswerEditor(q, emptyList(), editable = false, showFeedback = true) {}
+    }
+    PaperCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            AnswerReference(q)
+        }
+    }
 }
 
 @Composable

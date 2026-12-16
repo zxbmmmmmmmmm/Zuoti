@@ -27,6 +27,7 @@ class PracticeRepository(private val db: ZuotiDatabase) {
     fun chapters(courseId: String) = paged { dao.chapters(courseId) }
     fun chapterList(courseId: String) = dao.chapterList(courseId)
     fun examQuestionCounts(courseId: String) = dao.examQuestionCounts(courseId)
+    fun examHistory(courseId: String) = dao.examHistory(courseId)
     fun hasWrongQuestions(courseId: String, chapterId: String?) =
         dao.hasQuestions(courseId, chapterId, QuestionFilter.WRONG.name).distinctUntilChanged()
     fun questions(courseId: String?, filter: QuestionFilter, search: String = "") =
@@ -105,7 +106,8 @@ class PracticeRepository(private val db: ZuotiDatabase) {
         courseId: String,
         chapterId: String? = null,
         mode: PracticeMode = PracticeMode.SEQUENTIAL,
-        questionId: String? = null
+        questionId: String? = null,
+        fromStart: Boolean = false
     ): String? = db.withTransaction {
         require(mode != PracticeMode.EXAM)
         val last = if (mode == PracticeMode.SEQUENTIAL && chapterId == null && questionId == null) {
@@ -134,7 +136,7 @@ class PracticeRepository(private val db: ZuotiDatabase) {
         } else dao.orderedIds(courseId, scope, filter.name)
         if (ids.isEmpty() || (questionId != null && questionId !in ids)) return@withTransaction null
         val selectedId = questionId ?: previous?.let { it.questionIds.getOrNull(it.index) }
-        val index = ids.indexOf(selectedId).coerceAtLeast(0)
+        val index = if (fromStart) 0 else ids.indexOf(selectedId).coerceAtLeast(0)
         val now = System.currentTimeMillis()
         val session = previous?.copy(questionIds = ids, index = index, updatedAt = now)
             ?: Session(newId(), courseId, mode, ids, index, now, now, chapterId = scope)

@@ -6,6 +6,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Assignment
+import androidx.compose.material.icons.automirrored.outlined.FactCheck
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -18,7 +20,8 @@ import androidx.compose.ui.unit.dp
 import com.zuoti.app.data.*
 
 @Composable
-internal fun ExamSetup(repo: PracticeRepository, id: String, run: RunAction, back: () -> Unit, open: (String) -> Unit) {
+internal fun ExamSetup(repo: PracticeRepository, id: String, run: RunAction, back: () -> Unit,
+                       history: () -> Unit, open: (String) -> Unit) {
     val chapters by remember(repo, id) { repo.chapterList(id) }.collectAsState(emptyList())
     val questionCounts by remember(repo, id) { repo.examQuestionCounts(id) }.collectAsState(emptyList())
     val last by remember(repo, id) { repo.lastSession(id, PracticeMode.EXAM) }.collectAsState(null)
@@ -50,18 +53,27 @@ internal fun ExamSetup(repo: PracticeRepository, id: String, run: RunAction, bac
         PageHeader("模拟考试", back)
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            last?.let { previous ->
+            if (active != null) {
                 item {
-                    PaperCard(Modifier.fillMaxWidth(), { open(previous.id) }) {
+                    PaperCard(Modifier.fillMaxWidth(), { open(active.id) }) {
                         Row(Modifier.fillMaxWidth().padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-                            ListLeadingIcon(Icons.Outlined.Assignment)
+                            ListLeadingIcon(Icons.AutoMirrored.Outlined.Assignment)
                             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                                Text(if (active != null) "继续上次考试" else "查看上次考试结果", style = MaterialTheme.typography.titleMedium)
-                                Text("共 " + previous.questionIds.size + " 题", style = MaterialTheme.typography.bodySmall,
+                                Text("继续上次考试", style = MaterialTheme.typography.titleMedium)
+                                Text("共 ${active.questionIds.size} 题", style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
+                    }
+                }
+            }
+            item {
+                PaperCard(Modifier.fillMaxWidth(), history) {
+                    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        ListLeadingIcon(Icons.Outlined.History)
+                        Text("考试历史", Modifier.weight(1f).padding(horizontal = 12.dp), style = MaterialTheme.typography.titleMedium)
+                        Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -147,6 +159,8 @@ internal fun ExamSetup(repo: PracticeRepository, id: String, run: RunAction, bac
     }
 }
 
+internal fun accuracyPercent(correct: Int, total: Int) = (correct * 100L / total.coerceAtLeast(1)).toInt()
+
 @Composable
 internal fun SessionResult(
     state: PracticeScreen,
@@ -174,12 +188,12 @@ internal fun SessionResult(
             item {
                 Surface(shape = MaterialTheme.shapes.extraLarge, color = colors.primaryContainer, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Outlined.FactCheck, null, Modifier.size(36.dp))
+                        Icon(Icons.AutoMirrored.Outlined.FactCheck, null, Modifier.size(36.dp))
                         Spacer(Modifier.height(14.dp))
                         if (!exam && session.chapterId != null) {
                             Text(state.chapterTitle, style = MaterialTheme.typography.titleMedium, color = colors.onPrimaryContainer)
                         }
-                        Text(if (pending == 0) (state.correctCount * 100L / total.coerceAtLeast(1)).toString() + "%" else pending.toString() + " 题",
+                        Text(if (pending == 0) "${accuracyPercent(state.correctCount, total)}%" else "$pending 题",
                             style = MaterialTheme.typography.displayMediumEmphasized, color = colors.onPrimaryContainer)
                         Text(if (pending == 0) "正确率" else "解答题待自评", color = colors.onPrimaryContainer)
                     }
