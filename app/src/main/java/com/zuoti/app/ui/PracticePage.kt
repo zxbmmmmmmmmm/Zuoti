@@ -2,6 +2,7 @@ package com.zuoti.app.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -22,9 +23,9 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -35,13 +36,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.compose.itemKey
@@ -263,18 +270,10 @@ private fun PracticeQuestions(repo: PracticeRepository, id: String, screen: Prac
         }
         PageHeader(title, back) {
             if (canMemorize) {
-                FilterChip(
-                    selected = memorizing,
-                    onClick = {
-                        focus.clearFocus()
-                        memorizeEnabled = !memorizing
-                    },
-                    label = { Text("背题模式") },
-                    leadingIcon = {
-                        Icon(if (memorizing) Icons.Outlined.Check else Icons.AutoMirrored.Outlined.MenuBook,
-                            null, Modifier.size(FilterChipDefaults.IconSize))
-                    }
-                )
+                PracticeModeSwitch(memorizing) { enabled ->
+                    focus.clearFocus()
+                    memorizeEnabled = enabled
+                }
             }
             Box {
                 IconButton(enabled = wholePaper || ready, onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "更多操作") }
@@ -544,6 +543,52 @@ private fun QuestionNumber(number: Int, selected: Boolean, entry: PickerQuestion
                     Text(status.label, style = MaterialTheme.typography.labelSmall)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun PracticeModeSwitch(memorizing: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val haptics = LocalHapticFeedback.current
+    val label = if (memorizing) "背题" else "做题"
+    val compactWidth = 38.dp
+    val offset by animateDpAsState(
+        targetValue = if (memorizing) compactWidth else 0.dp,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "做题背题切换"
+    )
+    Surface(
+        checked = memorizing,
+        onCheckedChange = { checked ->
+            haptics.performHapticFeedback(if (checked) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
+            onCheckedChange(checked)
+        },
+        modifier = Modifier.semantics {
+            role = Role.Switch
+            contentDescription = "背题模式"
+            stateDescription = label
+        },
+        shape = CircleShape,
+        color = colors.surfaceContainerHighest,
+        contentColor = colors.onSurfaceVariant
+    ) {
+        Box(Modifier.clearAndSetSemantics { }.padding(3.dp), contentAlignment = Alignment.CenterStart) {
+            // The sliding label covers the abbreviation for the selected mode.
+            val compact = Modifier.width(compactWidth)
+            val compactStyle = MaterialTheme.typography.bodyMedium.copy(textAlign = TextAlign.Center)
+            Text("做", compact, style = compactStyle)
+            Text("背", compact.align(Alignment.CenterEnd), style = compactStyle)
+            Text(
+                label,
+                modifier = Modifier.offset { IntOffset(offset.roundToPx(), 0) }
+                    .padding(end = compactWidth)
+                    .background(colors.primary, CircleShape)
+                    .padding(horizontal = 16.dp, vertical = 5.dp),
+                color = colors.onPrimary,
+                style = MaterialTheme.typography.labelLargeEmphasized,
+                maxLines = 1
+            )
         }
     }
 }

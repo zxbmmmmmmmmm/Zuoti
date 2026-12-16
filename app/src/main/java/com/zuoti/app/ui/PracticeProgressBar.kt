@@ -20,7 +20,7 @@ import com.zuoti.app.data.PracticeScreen
 internal fun PracticeProgressBar(screen: PracticeScreen, completed: Int?, memorizing: Boolean, showResults: Boolean) {
     val total = screen.session.questionIds.size
     val colors = MaterialTheme.colorScheme
-    val bar = Modifier.fillMaxWidth().height(6.dp)
+    val bar = Modifier.fillMaxWidth().height(4.dp)
     if (total == 0 || completed == null) {
         Spacer(bar.background(colors.surfaceContainerHighest))
         return
