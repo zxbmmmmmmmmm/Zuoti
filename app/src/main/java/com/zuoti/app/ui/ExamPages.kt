@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.zuoti.app.Analytics
 import com.zuoti.app.data.*
 
 @Composable
@@ -46,6 +47,10 @@ internal fun ExamSetup(repo: PracticeRepository, id: String, run: RunAction, bac
     val invalidCount = count !in 1..available
     val time = minutes.toIntOrNull() ?: 0
     val active = last?.takeIf { it.finishedAt == null }
+    fun resumeExam(session: Session) {
+        Analytics.event("exam_resume")
+        open(session.id)
+    }
     fun resetCountIfNeeded() {
         if ((countInput?.toIntOrNull() ?: 0) > availableCount(excluded, excludedTypes)) countInput = null
     }
@@ -55,7 +60,7 @@ internal fun ExamSetup(repo: PracticeRepository, id: String, run: RunAction, bac
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (active != null) {
                 item {
-                    PaperCard(Modifier.fillMaxWidth(), { open(active.id) }) {
+                    PaperCard(Modifier.fillMaxWidth(), { resumeExam(active) }) {
                         Row(Modifier.fillMaxWidth().padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
                             ListLeadingIcon(Icons.AutoMirrored.Outlined.Assignment)
                             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
@@ -146,10 +151,14 @@ internal fun ExamSetup(repo: PracticeRepository, id: String, run: RunAction, bac
         }
         Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
             Button(onClick = {
-                if (active != null) open(active.id)
+                if (active != null) resumeExam(active)
                 else run {
                     repo.startExam(id, selected.map { it.id }, count, if (limited) time else null, types,
-                        showAnswersImmediately = showAnswersImmediately)?.let(open)
+                        showAnswersImmediately = showAnswersImmediately)?.let { sessionId ->
+                        Analytics.event("exam_start", "timed" to limited.toString(),
+                            "immediate_feedback" to showAnswersImmediately.toString())
+                        open(sessionId)
+                    }
                 }
             }, enabled = active != null || (selected.isNotEmpty() && !invalidCount && (!limited || time > 0)),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp).heightIn(min = 48.dp)) {

@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.compose.itemKey
+import com.zuoti.app.Analytics
 import com.zuoti.app.data.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -100,6 +101,9 @@ internal fun PracticePage(
     val showResult = { finishedPages = listOf("result") }
     PageTransitions(pages, showResult, active) { page, current ->
         if (page == "result") {
+            if (current) LaunchedEffect(id) {
+                Analytics.screen(if (session.mode == PracticeMode.EXAM) "exam_result" else "practice_result")
+            }
             val nextChapter = nextPracticeChapter(repo, session)
             val wrongRemaining = if (session.mode == PracticeMode.WRONG) {
                 val remaining by remember(repo, session.courseId, session.chapterId) {
@@ -151,6 +155,15 @@ private fun PracticeQuestions(repo: PracticeRepository, id: String, screen: Prac
     val canMemorize = session.mode == PracticeMode.SEQUENTIAL && session.finishedAt == null && !reviewing
     var memorizeEnabled by rememberSaveable(id) { mutableStateOf(initialMemorizeLayout != null) }
     val memorizing = canMemorize && memorizeEnabled
+    if (current) LaunchedEffect(id, reviewing, memorizing, exam) {
+        Analytics.screen(when {
+            reviewing && exam -> "exam_review"
+            reviewing -> "practice_review"
+            exam -> "exam_questions"
+            memorizing -> "memorize"
+            else -> "practice_questions"
+        })
+    }
     val readOnly = reviewing || memorizing
     val entries = if (wholePaper || picker || deferFeedback) {
         remember(repo, id) { repo.pickerQuestions(id) }.collectAsState(null).value
@@ -215,6 +228,11 @@ private fun PracticeQuestions(repo: PracticeRepository, id: String, screen: Prac
             var accepted = false
             try {
                 accepted = repo.submit(id, question.id, values, fromSwipe = fromSwipe)
+                if (accepted) {
+                    val method = if (fromSwipe) "swipe" else if (reveal) "button" else "auto"
+                    Analytics.event("answer_submit", "method" to method,
+                        "practice_mode" to session.mode.name.lowercase(), "question_type" to question.type.name.lowercase())
+                }
             } finally {
                 if (!accepted) pendingSubmissions.remove(question.id)
             }

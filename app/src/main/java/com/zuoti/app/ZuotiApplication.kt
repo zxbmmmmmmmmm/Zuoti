@@ -17,6 +17,7 @@ class ZuotiApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        Analytics.initialize(this)
         appScope.launch { repository.monitorExamDeadlines() }
     }
 }

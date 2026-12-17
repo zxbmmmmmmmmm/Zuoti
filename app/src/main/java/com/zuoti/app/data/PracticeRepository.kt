@@ -24,6 +24,11 @@ class PracticeRepository(private val db: ZuotiDatabase) {
     fun courses(search: String = "") = paged { dao.courses(search.trim()) }
     fun course(id: String) = dao.course(id)
     suspend fun deleteCourse(id: String) = dao.deleteCourse(id)
+    suspend fun clearCourseRecords(courseId: String) = db.withTransaction {
+        dao.deleteCourseSessions(courseId)
+        dao.deleteCourseAttempts(courseId)
+    }
+
     fun chapters(courseId: String) = paged { dao.chapters(courseId) }
     fun chapterList(courseId: String) = dao.chapterList(courseId)
     fun examQuestionCounts(courseId: String) = dao.examQuestionCounts(courseId)

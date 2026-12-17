@@ -38,6 +38,7 @@ if (firebaseEnabled) {
 
 android {
     namespace = "com.zuoti.app"
+    sourceSets.getByName("main").kotlin.srcDir(if (firebaseEnabled) "src/firebase/java" else "src/noFirebase/java")
     compileSdk = 37
     defaultConfig {
         applicationId = "com.zuoti.app"

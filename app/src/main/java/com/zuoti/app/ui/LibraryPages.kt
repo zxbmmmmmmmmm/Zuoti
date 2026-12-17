@@ -150,13 +150,15 @@ internal fun CourseCard(title: String, open: (() -> Unit)?, details: @Composable
 @Composable
 internal fun CoursePage(repo: PracticeRepository, id: String, back: () -> Unit,
                        start: (PracticeMode, String?) -> Unit, browse: () -> Unit, list: (QuestionFilter) -> Unit,
-                       exam: () -> Unit, export: (String, Boolean) -> Unit, update: () -> Unit, delete: () -> Unit) {
+                       exam: () -> Unit, export: (String, Boolean) -> Unit, update: () -> Unit,
+                       clearRecords: () -> Unit, delete: () -> Unit) {
     val course by remember(repo, id) { repo.course(id) }.collectAsState(null)
     val chapters = remember(repo, id) { repo.chapters(id) }.collectAsLazyPagingItems()
     val last by remember(repo, id) { repo.lastSession(id, PracticeMode.SEQUENTIAL) }.collectAsState(null)
     val session = last
     val lastScreen = session?.let { remember(repo, it.id) { repo.screen(it.id) }.collectAsState(null).value }
     var menu by remember { mutableStateOf(false) }
+    var confirmClear by rememberSaveable(id) { mutableStateOf(false) }
     var confirmDelete by rememberSaveable(id) { mutableStateOf(false) }
     var exportTitle by rememberSaveable(id) { mutableStateOf<String?>(null) }
     Column {
@@ -170,6 +172,8 @@ internal fun CoursePage(repo: PracticeRepository, id: String, back: () -> Unit,
                         onClick = { menu = false; exportTitle = course?.title })
                     DropdownMenuItem(text = { Text("更新题库") }, leadingIcon = { Icon(Icons.Outlined.Sync, null) },
                         onClick = { menu = false; update() })
+                    DropdownMenuItem(text = { Text("清空做题记录") }, leadingIcon = { Icon(Icons.Outlined.History, null) },
+                        onClick = { menu = false; confirmClear = true })
                     DropdownMenuItem(text = { Text("删除课程") }, leadingIcon = { Icon(Icons.Outlined.DeleteOutline, null) },
                         colors = MenuDefaults.itemColors(textColor = MaterialTheme.colorScheme.error,
                             leadingIconColor = MaterialTheme.colorScheme.error),
@@ -244,6 +248,13 @@ internal fun CoursePage(repo: PracticeRepository, id: String, back: () -> Unit,
             confirmButton = { Button(onClick = { exportTitle = null; export(title, includeRecords) }) { Text("导出") } },
             dismissButton = { TextButton(onClick = { exportTitle = null }) { Text("取消") } })
     }
+    if (confirmClear) AlertDialog(onDismissRequest = { confirmClear = false },
+        icon = { Icon(Icons.Outlined.History, null) }, title = { Text("清空《${course?.title.orEmpty()}》的做题记录？") },
+        text = { Text("将清空本课程的作答历史、错题本、练习进度、草稿和模拟考试记录，包括正在进行的考试。题库和收藏会保留。此操作无法撤销。") },
+        confirmButton = { TextButton(onClick = { confirmClear = false; clearRecords() }) {
+            Text("确认清空", color = MaterialTheme.colorScheme.error)
+        } },
+        dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("取消") } })
     if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false },
         icon = { Icon(Icons.Outlined.DeleteOutline, null) }, title = { Text("删除《${course?.title.orEmpty()}》？") },
         text = { Text("本课程的题目、作答记录、收藏和练习进度都将删除，无法撤销。") },

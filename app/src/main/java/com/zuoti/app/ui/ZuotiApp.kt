@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.zuoti.app.Analytics
 import com.zuoti.app.BuildConfig
 import com.zuoti.app.data.PracticeMode
 import com.zuoti.app.data.PracticeRepository
@@ -42,6 +43,7 @@ internal typealias RunAction = (suspend () -> Unit) -> Unit
 
 private data class PendingImport(
     val details: ImportPreview,
+    val source: String,
     val courseId: String? = null,
     val title: String? = null,
     val note: String? = null,
@@ -100,27 +102,33 @@ fun ZuotiApp(repo: PracticeRepository, transfer: JsonTransfer) {
             importNotice = null
         }
     }
-    fun fileJob(job: suspend () -> Unit) {
+    fun fileJob(operation: String, vararg params: Pair<String, String>, job: suspend () -> Unit) {
         if (busy) return
         busy = true
         scope.launch {
-            try { job() }
+            try {
+                job()
+                Analytics.event(operation, *params, "outcome" to "success")
+            }
             catch (cancel: CancellationException) { throw cancel }
-            catch (e: Exception) { error = e.localizedMessage ?: "文件无法读取或写入，请重新选择。" }
+            catch (e: Exception) {
+                Analytics.event(operation, *params, "outcome" to "failure")
+                error = e.localizedMessage ?: "文件无法读取或写入，请重新选择。"
+            }
             finally { busy = false }
         }
     }
-    suspend fun preview(courseId: String? = null, read: () -> String) {
+    suspend fun preview(source: String, courseId: String? = null, read: () -> String) {
         val text = withContext(Dispatchers.IO) { read() }
         val details = transfer.preview(text, courseId)
-        pending = PendingImport(details, courseId) { transfer.importFile(text, courseId) }
+        pending = PendingImport(details, source, courseId) { transfer.importFile(text, courseId) }
     }
     var importCourseId by rememberSaveable { mutableStateOf<String?>(null) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val courseId = importCourseId
         importCourseId = null
-        if (uri != null) fileJob {
-            preview(courseId) { context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+        if (uri != null) fileJob("import_preview", "import_source" to "local") {
+            preview("local", courseId) { context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
                 ?: error("无法打开此文件") }
         }
     }
@@ -131,7 +139,8 @@ fun ZuotiApp(repo: PracticeRepository, transfer: JsonTransfer) {
         val includeRecords = exportCourseRecords
         exportCourseId = null
         exportCourseRecords = false
-        if (uri != null) fileJob {
+        val kind = if (courseId == null) "backup" else if (includeRecords) "course_records" else "course"
+        if (uri != null) fileJob("file_export", "file_kind" to kind) {
             withContext(Dispatchers.IO) {
                 val json = if (courseId != null) transfer.exportCourse(courseId, includeRecords) else transfer.export(FileKind.BACKUP)
                 val output = context.contentResolver.openOutputStream(uri, "wt") ?: error("无法创建文件")
@@ -149,7 +158,10 @@ fun ZuotiApp(repo: PracticeRepository, transfer: JsonTransfer) {
     val start: (String, String?, PracticeMode, String?) -> Unit = { course, chapter, mode, question ->
         run {
             val id = repo.startPractice(course, chapter, mode, question)
-            if (id != null) push("practice", id)
+            if (id != null) {
+                Analytics.event("practice_open", "practice_mode" to mode.name.lowercase())
+                push("practice", id)
+            }
             else noticeScope.launch { snacks.showSnackbar("当前没有可练习的题目") }
         }
     }
@@ -159,6 +171,7 @@ fun ZuotiApp(repo: PracticeRepository, transfer: JsonTransfer) {
                 val session = repo.resumeSession(sessionId)
                 if (stack.last() == "home") {
                     if (session != null) {
+                        Analytics.event("practice_resume", "practice_mode" to session.mode.name.lowercase())
                         stack = listOf("home", pageRoute("course", session.courseId), pageRoute("practice", session.id))
                     } else {
                         noticeScope.launch { snacks.showSnackbar("上次做题已结束") }
@@ -174,11 +187,27 @@ fun ZuotiApp(repo: PracticeRepository, transfer: JsonTransfer) {
             Box(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets).imePadding()) {
                 PageTransitions(stack, ::pop) { page, active ->
                     val parts = remember(page) { page.split('/').map(Uri::decode) }
+                    if (active && parts.first() != "practice" && parts.first() != "exam-paper") {
+                        LaunchedEffect(page) {
+                            val name = when (parts.first()) {
+                                "files" -> "settings"
+                                "list" -> when (parts.getOrNull(2)) {
+                                    QuestionFilter.WRONG.name -> "wrong_questions"
+                                    QuestionFilter.FAVORITE.name -> "favorite_questions"
+                                    else -> "question_list"
+                                }
+                                "exam" -> "exam_setup"
+                                else -> parts.first().replace('-', '_')
+                            }
+                            Analytics.screen(name)
+                        }
+                    }
                     when (parts.first()) {
                         "home" -> HomePage(repo, { push("course", it) }, { push("search") }, { push("settings") },
                             chooseImportSource, lastPractice, resume, updates.available)
                         "files", "settings" -> SettingsPage(::pop, swipeSubmit, onSwipeSubmitChange = { enabled ->
                             swipeSubmit = enabled
+                            Analytics.event("swipe_submit_change", "enabled" to enabled.toString())
                             browsingPrefs.edit().putBoolean("swipeSubmit", enabled).apply()
                         }, checkUpdate = {
                             updates.check()
@@ -202,7 +231,7 @@ fun ZuotiApp(repo: PracticeRepository, transfer: JsonTransfer) {
                             }.joinToString("，").takeIf { it.isNotEmpty() }
                             if (stack.last() == page) {
                                 val title = bank.file.courses.single().title
-                                pending = PendingImport(details, title = "导入《$title》", note = note,
+                                pending = PendingImport(details, "xuexitong", title = "导入《$title》", note = note,
                                     returnHomeAfterImport = returnHomeAfterImport) {
                                     transfer.importOnlineBank(bank.file)
                                 }
@@ -217,7 +246,7 @@ fun ZuotiApp(repo: PracticeRepository, transfer: JsonTransfer) {
                             }.joinToString("，").takeIf { it.isNotEmpty() }
                             if (stack.last() == page) {
                                 val title = bank.file.courses.single().title
-                                pending = PendingImport(details.copy(summary = summary), title = "导入《$title》", note = note,
+                                pending = PendingImport(details.copy(summary = summary), "yuketang", title = "导入《$title》", note = note,
                                     returnHomeAfterImport = true) {
                                     transfer.importOnlineBank(bank.file)
                                 }
@@ -233,8 +262,14 @@ fun ZuotiApp(repo: PracticeRepository, transfer: JsonTransfer) {
                                 save.launch("${title.replace('/', '_').replace('\\', '_')}-$suffix.json")
                             },
                             update = { pickFile(parts[1]) },
+                            clearRecords = {
+                                run {
+                                    repo.clearCourseRecords(parts[1])
+                                    noticeScope.launch { snacks.showSnackbar("已清空本课程的做题记录") }
+                                }
+                            },
                             delete = {
-                                fileJob {
+                                fileJob("course_delete") {
                                     repo.deleteCourse(parts[1])
                                     BrowseProgressStore.open(context).clearCourse(parts[1])
                                     if (stack.last() == page) pop()
@@ -309,10 +344,12 @@ fun ZuotiApp(repo: PracticeRepository, transfer: JsonTransfer) {
                 push("yuketang")
             }, sample = {
                 importSources = false
-                fileJob { preview { context.assets.open("sample.json").bufferedReader(Charsets.UTF_8).use { it.readText() } } }
+                fileJob("import_preview", "import_source" to "sample") {
+                    preview("sample") { context.assets.open("sample.json").bufferedReader(Charsets.UTF_8).use { it.readText() } }
+                }
             })
         }
-        pending?.let { (details, courseId, title, note, returnHomeAfterImport, apply) ->
+        pending?.let { (details, source, courseId, title, note, returnHomeAfterImport, apply) ->
             val backup = details.kind == FileKind.BACKUP
             AlertDialog(onDismissRequest = { pending = null }, icon = { Icon(Icons.Outlined.FileOpen, null) },
                 title = { Text(title ?: if (courseId != null) "更新题库？" else if (backup) "恢复完整备份？" else "导入预览") },
@@ -323,7 +360,8 @@ fun ZuotiApp(repo: PracticeRepository, transfer: JsonTransfer) {
                 } },
                 confirmButton = { Button(onClick = {
                     pending = null
-                    fileJob {
+                    fileJob("file_import", "import_source" to source, "file_kind" to details.kind.name.lowercase(),
+                        "course_update" to (courseId != null).toString()) {
                         apply()
                         if (returnHomeAfterImport && courseId == null && (backup || details.kind == FileKind.QUESTION_BANK)) stack = listOf("home")
                         importNotice = if (courseId != null) "题库已更新" else if (backup) "备份已恢复" else "导入成功"

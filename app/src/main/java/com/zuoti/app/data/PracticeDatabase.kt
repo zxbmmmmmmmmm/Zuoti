@@ -166,6 +166,12 @@ interface PracticeDao {
     @Query("UPDATE sessions SET finishedAt=:at,updatedAt=:at WHERE id=:id AND finishedAt IS NULL")
     suspend fun finish(id: String, at: Long)
     @Query("DELETE FROM sessions WHERE id=:id") suspend fun deleteSession(id: String)
+    @Query("DELETE FROM sessions WHERE courseId=:courseId")
+    suspend fun deleteCourseSessions(courseId: String)
+    @Query("""DELETE FROM attempts WHERE questionId IN (
+        SELECT q.id FROM questions q JOIN chapters ch ON ch.id=q.chapterId WHERE ch.courseId=:courseId
+    )""")
+    suspend fun deleteCourseAttempts(courseId: String)
     @Query("UPDATE attempts SET correct=:correct WHERE id=:id AND correct IS NULL")
     suspend fun gradePending(id: String, correct: Boolean)
 
